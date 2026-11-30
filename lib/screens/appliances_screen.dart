@@ -15,6 +15,7 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
   static const Color navy = Color(0xFF17365D);
   static const Color teal = Color(0xFF0D9488);
   static const Color background = Color(0xFFF7F9FC);
+  static const Color borderColor = Color(0xFFE5EAF0);
 
   final ApplianceStore _store = ApplianceStore.instance;
 
@@ -53,27 +54,24 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHeader(),
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
 
               _buildOverview(running, total),
               const SizedBox(height: 26),
 
-              if (_appliances.isNotEmpty) ...[
-                _buildSectionTitle(
-                  'Energy Recommendations',
-                  'Suggestions based on available energy',
-                ),
-                const SizedBox(height: 12),
-                _buildRecommendation(),
-                const SizedBox(height: 26),
-              ],
+              _buildSectionTitle(
+                'Energy Recommendations',
+                'Suggestions for managing household energy',
+              ),
+              const SizedBox(height: 12),
+              _buildRecommendation(),
+              const SizedBox(height: 26),
 
               _buildSectionTitle(
                 'Priority Groups',
                 'Tap a group to view its appliances',
               ),
               const SizedBox(height: 12),
-
               _buildPriorityGroups(),
               const SizedBox(height: 26),
 
@@ -99,37 +97,7 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
               const SizedBox(height: 10),
 
               if (_appliances.isEmpty)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(25),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.electrical_services_outlined,
-                          size: 42,
-                          color: Colors.blueGrey,
-                        ),
-                        SizedBox(height: 12),
-                        Text(
-                          'No appliances added yet.',
-                          style: TextStyle(
-                            color: Colors.blueGrey,
-                            fontSize: 14,
-                          ),
-                        ),
-                        SizedBox(height: 5),
-                        Text(
-                          'Tap Add to register your first appliance.',
-                          style: TextStyle(
-                            color: Colors.blueGrey,
-                            fontSize: 12,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
+                _buildEmptyState()
               else
                 ..._appliances.reversed.map(
                   (appliance) => _buildApplianceCard(appliance),
@@ -168,11 +136,11 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
   Widget _buildOverview(int running, int total) {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE5EAF0)),
+        border: Border.all(color: borderColor),
       ),
       child: Row(
         children: [
@@ -209,7 +177,7 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
   }
 
   Widget _verticalDivider() {
-    return Container(height: 42, width: 1, color: const Color(0xFFE5EAF0));
+    return Container(height: 42, width: 1, color: borderColor);
   }
 
   // SECTION TITLES
@@ -235,69 +203,57 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
     );
   }
 
-  // ENERGY RECOMMENDATION
+  // ENERGY RECOMMENDATIONS
 
   Widget _buildRecommendation() {
     return Container(
-      padding: const EdgeInsets.all(17),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFEAF5F4),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFB9E2DC)),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: borderColor),
       ),
-      child: Column(
+      child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.lightbulb_outline, color: teal, size: 25),
+              Icon(Icons.lightbulb_outline, color: teal, size: 23),
               SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  'Energy-saving suggestion',
+                  'Smart Energy Suggestions',
                   style: TextStyle(
                     color: navy,
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
+              Text(
+                'COMING LATER',
+                style: TextStyle(
+                  color: Colors.blueGrey,
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
-          const Text(
-            'The washing machine could operate when sufficient '
-            'solar power is available.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 14, height: 1.5),
+          SizedBox(height: 11),
+          Text(
+            'HySEM will provide suggestions based on solar production, '
+            'battery level, grid availability, and appliance priorities.',
+            style: TextStyle(color: Colors.blueGrey, fontSize: 13, height: 1.5),
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Suggested appliance: Washing Machine',
+          SizedBox(height: 10),
+          Text(
+            'Live energy recommendations are not connected yet.',
             style: TextStyle(
               color: navy,
-              fontSize: 14,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Live recommendations will be connected later.',
-                    ),
-                  ),
-                );
-              },
-              style: OutlinedButton.styleFrom(
-                foregroundColor: teal,
-                side: const BorderSide(color: teal),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              child: const Text('View Recommendation'),
             ),
           ),
         ],
@@ -347,11 +303,10 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
     final isExpanded = _expandedGroups.contains(priority);
 
     return Container(
-      key: ValueKey('priority-${priority.name}'),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE5EAF0)),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         children: [
@@ -435,7 +390,7 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
               ...groupAppliances.map(
                 (appliance) => Padding(
                   key: ValueKey('group-${appliance.id}'),
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
                   child: _groupApplianceItem(appliance),
                 ),
               ),
@@ -481,111 +436,230 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
     return Container(
       key: ValueKey('appliance-${appliance.id}'),
-      margin: const EdgeInsets.only(bottom: 11),
-      padding: const EdgeInsets.all(15),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFFE5EAF0)),
+        border: Border.all(color: borderColor),
       ),
-      child: Row(
+      child: Column(
         children: [
-          Container(
-            height: 46,
-            width: 46,
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF5F4),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(_applianceIcon(appliance.name), color: teal, size: 25),
-          ),
-          const SizedBox(width: 12),
-
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  appliance.name,
-                  style: const TextStyle(
-                    color: navy,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  '${appliance.power} W • '
-                  '${_priorityName(appliance.priority)}',
-                  style: const TextStyle(color: Colors.blueGrey, fontSize: 12),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Mode: ${_modeName(appliance.mode)}',
-                  style: const TextStyle(color: Colors.blueGrey, fontSize: 12),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Preferred source: '
-                  '${_sourceName(appliance.preferredSource)}',
-                  style: const TextStyle(color: Colors.blueGrey, fontSize: 12),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  isOn ? 'Currently ON' : 'Currently OFF',
-                  style: TextStyle(
-                    color: isOn ? teal : Colors.orange,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(width: 4),
-
-          Column(
-            mainAxisSize: MainAxisSize.min,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Container(
+                height: 46,
+                width: 46,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF5F4),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  _applianceIcon(appliance.name),
+                  color: teal,
+                  size: 25,
+                ),
+              ),
+              const SizedBox(width: 12),
+
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      appliance.name,
+                      style: const TextStyle(
+                        color: navy,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '${appliance.power} W  •  '
+                      '${_priorityName(appliance.priority)}',
+                      style: const TextStyle(
+                        color: Colors.blueGrey,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    _powerClassificationLabel(appliance),
+                  ],
+                ),
+              ),
+
+              const SizedBox(width: 5),
+
+              Column(
                 children: [
-                  IconButton(
-                    onPressed: () => _editAppliance(appliance.id),
-                    icon: const Icon(Icons.edit_outlined),
-                    color: navy,
-                    tooltip: 'Edit',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    padding: EdgeInsets.zero,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _actionIconButton(
+                        icon: Icons.edit_outlined,
+                        color: navy,
+                        tooltip: 'Edit',
+                        onPressed: () => _editAppliance(appliance.id),
+                      ),
+                      _actionIconButton(
+                        icon: Icons.delete_outline,
+                        color: Colors.red,
+                        tooltip: 'Delete',
+                        onPressed: () =>
+                            _deleteAppliance(appliance.id, appliance.name),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    onPressed: () =>
-                        _deleteAppliance(appliance.id, appliance.name),
-                    icon: const Icon(Icons.delete_outline),
-                    color: Colors.red,
-                    tooltip: 'Delete',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    padding: EdgeInsets.zero,
+                  Switch(
+                    value: isOn,
+                    activeThumbColor: teal,
+                    onChanged: (_) {
+                      _toggleAppliance(appliance.id);
+                    },
                   ),
                 ],
               ),
-              Switch(
-                value: isOn,
-                activeThumbColor: teal,
-                onChanged: (_) {
-                  _toggleAppliance(appliance.id);
-                },
-              ),
             ],
+          ),
+
+          const Divider(height: 22),
+
+          _detailRow('Management mode', _modeName(appliance.mode)),
+          const SizedBox(height: 7),
+          _detailRow(
+            'Preferred source',
+            _sourceName(appliance.preferredSource),
+          ),
+          const SizedBox(height: 7),
+          _detailRow(
+            'Current status',
+            isOn ? 'Currently ON' : 'Currently OFF',
+            valueColor: isOn ? teal : Colors.orange,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _powerClassificationLabel(Appliance appliance) {
+    final isHighPower = appliance.isHighPower;
+
+    final label = isHighPower ? 'High Power' : 'Normal Power';
+
+    final color = isHighPower ? const Color(0xFFB76A12) : teal;
+
+    final fill = isHighPower
+        ? const Color(0xFFFFF4E5)
+        : const Color(0xFFEAF5F4);
+
+    final outline = isHighPower
+        ? const Color(0xFFE8B86D)
+        : const Color(0xFFB7DFD9);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: outline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isHighPower ? Icons.bolt : Icons.check_circle_outline,
+            size: 14,
+            color: color,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actionIconButton({
+    required IconData icon,
+    required Color color,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 21),
+      color: color,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+      padding: EdgeInsets.zero,
+    );
+  }
+
+  Widget _detailRow(String label, String value, {Color? valueColor}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(color: Colors.blueGrey, fontSize: 12),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              color: valueColor ?? navy,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // EMPTY STATE
+
+  Widget _buildEmptyState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: borderColor),
+      ),
+      child: const Column(
+        children: [
+          Icon(
+            Icons.electrical_services_outlined,
+            size: 42,
+            color: Colors.blueGrey,
+          ),
+          SizedBox(height: 12),
+          Text(
+            'No appliances added yet.',
+            style: TextStyle(
+              color: navy,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          SizedBox(height: 5),
+          Text(
+            'Tap Add to register your first appliance.',
+            style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+            textAlign: TextAlign.center,
           ),
         ],
       ),
@@ -604,6 +678,8 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
         return Icons.tv_outlined;
       case 'washing machine':
         return Icons.local_laundry_service_outlined;
+      case 'air conditioner':
+        return Icons.ac_unit;
       default:
         return Icons.electrical_services;
     }

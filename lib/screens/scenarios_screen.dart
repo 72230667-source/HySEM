@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'appliance.dart';
 import 'appliance_store.dart';
+import 'scenario.dart';
+import 'scenario_store.dart';
 
 class ScenariosScreen extends StatefulWidget {
   const ScenariosScreen({super.key});
@@ -15,414 +17,98 @@ class _ScenariosScreenState extends State<ScenariosScreen> {
   static const Color teal = Color(0xFF0D9488);
   static const Color background = Color(0xFFF7F9FC);
 
-  final ApplianceStore _store = ApplianceStore.instance;
-
-  String _activeScenarioId = 'normal';
-
-  final List<_Scenario> _predefinedScenarios = [
-    const _Scenario(
-      id: 'normal',
-      name: 'Normal',
-      description: 'Balanced everyday energy usage.',
-      icon: Icons.home_outlined,
-      color: Color(0xFF0D9488),
-      backgroundColor: Color(0xFFEAF5F4),
-    ),
-    const _Scenario(
-      id: 'solar',
-      name: 'Solar Saving',
-      description: 'Make better use of available solar energy.',
-      icon: Icons.wb_sunny_outlined,
-      color: Color(0xFFC58A21),
-      backgroundColor: Color(0xFFFFF5E3),
-    ),
-    const _Scenario(
-      id: 'battery',
-      name: 'Battery Protection',
-      description: 'Reduce unnecessary battery discharge.',
-      icon: Icons.battery_charging_full,
-      color: Color(0xFF315D91),
-      backgroundColor: Color(0xFFEAF0FA),
-    ),
-    const _Scenario(
-      id: 'emergency',
-      name: 'Emergency',
-      description: 'Preserve energy for essential appliances.',
-      icon: Icons.warning_amber_outlined,
-      color: Color(0xFFC54B4B),
-      backgroundColor: Color(0xFFFDECEC),
-    ),
-  ];
-
-  final List<_Scenario> _customScenarios = [];
-
-  // Each scenario has its own independent appliance groups.
-  final Map<String, Map<AppliancePriority, Set<String>>> _scenarioGroups = {};
-
-  // Keeps track of appliances already added to scenario configurations.
-  final Set<String> _knownApplianceIds = {};
-
-  List<_Scenario> get _allScenarios => [
-    ..._predefinedScenarios,
-    ..._customScenarios,
-  ];
-
-  _Scenario get _activeScenario {
-    return _allScenarios.firstWhere(
-      (scenario) => scenario.id == _activeScenarioId,
-      orElse: () => _predefinedScenarios.first,
-    );
-  }
+  final ScenarioStore _store = ScenarioStore.instance;
 
   @override
   void initState() {
     super.initState();
-
-    for (final scenario in _predefinedScenarios) {
-      _createScenarioConfiguration(scenario.id);
-    }
-
-    _syncAppliances();
-    _store.addListener(_onAppliancesChanged);
+    _store.addListener(_refresh);
+    ApplianceStore.instance.addListener(_refresh);
   }
 
   @override
   void dispose() {
-    _store.removeListener(_onAppliancesChanged);
+    _store.removeListener(_refresh);
+    ApplianceStore.instance.removeListener(_refresh);
     super.dispose();
   }
 
-  Map<AppliancePriority, Set<String>> _emptyGroups() {
-    return {
-      AppliancePriority.critical: <String>{},
-      AppliancePriority.medium: <String>{},
-      AppliancePriority.low: <String>{},
-    };
-  }
-
-  void _createScenarioConfiguration(String scenarioId) {
-    _scenarioGroups[scenarioId] = _emptyGroups();
-
-    for (final appliance in _store.appliances) {
-      _scenarioGroups[scenarioId]![appliance.priority]!.add(appliance.id);
-    }
-  }
-
-  void _syncAppliances() {
-    final currentIds = _store.appliances.map((a) => a.id).toSet();
-
-    // Remove appliances that were deleted from the Appliances page.
-    for (final groups in _scenarioGroups.values) {
-      for (final ids in groups.values) {
-        ids.removeWhere((id) => !currentIds.contains(id));
-      }
-    }
-
-    // Add newly registered appliances to each scenario,
-    // using their default priority as the initial group.
-    for (final appliance in _store.appliances) {
-      if (_knownApplianceIds.add(appliance.id)) {
-        for (final groups in _scenarioGroups.values) {
-          groups[appliance.priority]!.add(appliance.id);
-        }
-      }
-    }
-  }
-
-  void _onAppliancesChanged() {
-    if (!mounted) return;
-
-    setState(_syncAppliances);
-  }
-
-  List<Appliance> _appliancesInGroup(
-    String scenarioId,
-    AppliancePriority priority,
-  ) {
-    final ids = _scenarioGroups[scenarioId]?[priority] ?? <String>{};
-
-    return _store.appliances
-        .where((appliance) => ids.contains(appliance.id))
-        .toList();
-  }
-
-  String _ruleFor(AppliancePriority priority, String scenarioId) {
-    switch (scenarioId) {
-      case 'solar':
-        switch (priority) {
-          case AppliancePriority.critical:
-            return 'Protect essential appliances. Use available energy.';
-          case AppliancePriority.medium:
-            return 'Prefer solar energy when available.';
-          case AppliancePriority.low:
-            return 'Run when surplus solar energy is available.';
-        }
-
-      case 'battery':
-        switch (priority) {
-          case AppliancePriority.critical:
-            return 'Protect essential appliances.';
-          case AppliancePriority.medium:
-            return 'Limit unnecessary battery usage.';
-          case AppliancePriority.low:
-            return 'Delay operation when battery energy is low.';
-        }
-
-      case 'emergency':
-        switch (priority) {
-          case AppliancePriority.critical:
-            return 'Give these appliances the highest priority.';
-          case AppliancePriority.medium:
-            return 'Restrict operation when energy is limited.';
-          case AppliancePriority.low:
-            return 'Keep these appliances off when necessary.';
-        }
-
-      default:
-        switch (priority) {
-          case AppliancePriority.critical:
-            return 'Keep essential appliances protected.';
-          case AppliancePriority.medium:
-            return 'Operate when sufficient energy is available.';
-          case AppliancePriority.low:
-            return 'Operate when energy is available.';
-        }
-    }
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
-    final scenario = _activeScenario;
+    final scenarios = _store.scenarios;
+    final active = _store.activeScenario;
 
     return Scaffold(
       backgroundColor: background,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _createScenario,
+        backgroundColor: navy,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('Create Scenario'),
+      ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 20, 18, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 22),
-              _buildActiveScenario(scenario),
-              const SizedBox(height: 25),
-
-              _sectionTitle('Available Scenarios'),
-              const SizedBox(height: 5),
-              const Text(
-                'Select the energy strategy you want to use.',
-                style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-              ),
-              const SizedBox(height: 13),
-
-              ..._predefinedScenarios.map(_buildScenarioCard),
-
-              if (_customScenarios.isNotEmpty) ...[
-                const SizedBox(height: 22),
-                _sectionTitle('My Custom Scenarios'),
-                const SizedBox(height: 12),
-                ..._customScenarios.map(_buildCustomScenarioCard),
-              ],
-
-              const SizedBox(height: 25),
-              _buildConfiguration(scenario),
-              const SizedBox(height: 22),
-              _buildCustomManagement(),
-              const SizedBox(height: 18),
-              _buildInformationNote(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Row(
-      children: [
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Scenarios',
-                style: TextStyle(
-                  color: navy,
-                  fontSize: 27,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: 5),
-              Text(
-                'Choose how HySEM manages your energy.',
-                style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-              ),
-            ],
-          ),
-        ),
-        OutlinedButton.icon(
-          onPressed: _showGuide,
-          icon: const Icon(Icons.help_outline, size: 19),
-          label: const Text('Guide'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: navy,
-            side: const BorderSide(color: Color(0xFFDCE3EB)),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildActiveScenario(_Scenario scenario) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: scenario.backgroundColor,
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: scenario.color.withValues(alpha: 0.4)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.check_circle, color: scenario.color),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  'CURRENTLY ACTIVE',
-                  style: TextStyle(
-                    color: scenario.color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Scenarios',
+                          style: TextStyle(
+                            fontSize: 27,
+                            fontWeight: FontWeight.bold,
+                            color: navy,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          'Create your own energy management plans.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 15),
-          Row(
-            children: [
-              Icon(scenario.icon, color: scenario.color, size: 38),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      scenario.name,
-                      style: const TextStyle(
-                        color: navy,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  IconButton(
+                    tooltip: 'Scenario guide',
+                    onPressed: _showGuide,
+                    icon: const Icon(
+                      Icons.menu_book_rounded,
+                      color: teal,
+                      size: 27,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      scenario.description,
-                      style: const TextStyle(
-                        color: Colors.blueGrey,
-                        fontSize: 14,
-                      ),
+                  ),
+                ],
+              ),
+            ),
+            if (active != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: _activeCard(active),
+              ),
+            Expanded(
+              child: scenarios.isEmpty
+                  ? _emptyState()
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+                      itemCount: scenarios.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        return _scenarioCard(scenarios[index]);
+                      },
                     ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sectionTitle(String title) {
-    return Text(
-      title,
-      style: const TextStyle(
-        color: navy,
-        fontSize: 21,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-  }
-
-  Widget _buildScenarioCard(_Scenario scenario) {
-    final active = _activeScenarioId == scenario.id;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: active ? teal : const Color(0xFFE5EAF0),
-          width: active ? 2 : 1,
-        ),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-        leading: CircleAvatar(
-          backgroundColor: scenario.backgroundColor,
-          child: Icon(scenario.icon, color: scenario.color),
-        ),
-        title: Text(
-          scenario.name,
-          style: const TextStyle(color: navy, fontWeight: FontWeight.bold),
-        ),
-        subtitle: Text(scenario.description),
-        trailing: active
-            ? const Icon(Icons.check_circle, color: teal)
-            : TextButton(
-                onPressed: () => _selectScenario(scenario),
-                child: const Text('Select'),
-              ),
-      ),
-    );
-  }
-
-  Widget _buildCustomScenarioCard(_Scenario scenario) {
-    final active = _activeScenarioId == scenario.id;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: active ? teal : const Color(0xFFE5EAF0)),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        leading: const CircleAvatar(
-          backgroundColor: Color(0xFFEAF0FA),
-          child: Icon(Icons.tune, color: navy),
-        ),
-        title: Text(
-          scenario.name,
-          style: const TextStyle(color: navy, fontWeight: FontWeight.bold),
-        ),
-        subtitle: Text(scenario.description),
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) {
-            if (value == 'select') {
-              _selectScenario(scenario);
-            } else if (value == 'edit') {
-              _editCustomScenario(scenario);
-            } else if (value == 'delete') {
-              _deleteCustomScenario(scenario);
-            }
-          },
-          itemBuilder: (context) => [
-            if (!active)
-              const PopupMenuItem(value: 'select', child: Text('Activate')),
-            const PopupMenuItem(value: 'edit', child: Text('Edit')),
-            const PopupMenuItem(
-              value: 'delete',
-              child: Text('Delete', style: TextStyle(color: Colors.red)),
             ),
           ],
         ),
@@ -430,661 +116,544 @@ class _ScenariosScreenState extends State<ScenariosScreen> {
     );
   }
 
-  Future<void> _selectScenario(_Scenario scenario) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Activate Scenario?'),
-        content: Text('Do you want to activate ${scenario.name}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: navy,
-              foregroundColor: Colors.white,
+  Widget _activeCard(EnergyScenario scenario) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE5F4F1),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: teal.withOpacity(0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.check_circle, color: teal, size: 25),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Active Scenario',
+                  style: TextStyle(
+                    color: teal,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  scenario.name,
+                  style: const TextStyle(
+                    color: navy,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
             ),
-            child: const Text('Activate'),
+          ),
+          TextButton(
+            onPressed: _store.deactivateScenario,
+            child: const Text('Deactivate'),
           ),
         ],
       ),
     );
-
-    if (!mounted || confirmed != true) return;
-
-    setState(() {
-      _activeScenarioId = scenario.id;
-    });
   }
 
-  // CONFIGURATION OF THE ACTIVE SCENARIO
-
-  Widget _buildConfiguration(_Scenario scenario) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _sectionTitle('Configure ${scenario.name}'),
-        const SizedBox(height: 5),
-        const Text(
-          'Choose which appliances belong to each group in this scenario.',
-          style: TextStyle(color: Colors.blueGrey, fontSize: 14, height: 1.4),
+  Widget _emptyState() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              height: 125,
+              width: 125,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE5F4F1),
+                borderRadius: BorderRadius.circular(35),
+              ),
+              child: const Icon(Icons.tune_rounded, size: 65, color: teal),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              'Your Energy, Your Rules',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.bold,
+                color: navy,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Create a scenario to decide how your appliances '
+              'should behave when energy conditions change.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.6,
+                color: Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 22),
+            OutlinedButton.icon(
+              onPressed: _showGuide,
+              icon: const Icon(Icons.lightbulb_outline),
+              label: const Text('Explore the Guide'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: teal,
+                side: const BorderSide(color: teal),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 13,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'No scenarios have been created yet.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
         ),
-        const SizedBox(height: 15),
-
-        _buildGroup(
-          scenario,
-          AppliancePriority.critical,
-          'Critical',
-          'Essential appliances that need protection.',
-          Icons.shield_outlined,
-          const Color(0xFFC54B4B),
-          const Color(0xFFFDECEC),
-        ),
-        const SizedBox(height: 10),
-
-        _buildGroup(
-          scenario,
-          AppliancePriority.medium,
-          'Medium',
-          'Important appliances that can be managed.',
-          Icons.bolt_outlined,
-          const Color(0xFFC58A21),
-          const Color(0xFFFFF5E3),
-        ),
-        const SizedBox(height: 10),
-
-        _buildGroup(
-          scenario,
-          AppliancePriority.low,
-          'Low',
-          'Flexible appliances that can be delayed.',
-          Icons.more_horiz,
-          const Color(0xFF315D91),
-          const Color(0xFFEAF0FA),
-        ),
-      ],
+      ),
     );
   }
 
-  Widget _buildGroup(
-    _Scenario scenario,
-    AppliancePriority priority,
-    String title,
-    String description,
-    IconData icon,
-    Color color,
-    Color groupBackground,
-  ) {
-    final appliances = _appliancesInGroup(scenario.id, priority);
-
-    final totalPower = appliances.fold<int>(
-      0,
-      (sum, appliance) => sum + appliance.power,
-    );
+  Widget _scenarioCard(EnergyScenario scenario) {
+    final isActive = _store.activeScenarioId == scenario.id;
+    final assigned = scenario.appliancePriorities.length;
+    final total = ApplianceStore.instance.totalCount;
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFFE5EAF0)),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isActive ? teal : Colors.grey.shade200,
+          width: isActive ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.035),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 43,
-                height: 43,
-                decoration: BoxDecoration(
-                  color: groupBackground,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: color),
-              ),
-              const SizedBox(width: 11),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: navy,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      '${appliances.length} appliances · $totalPower W',
-                      style: const TextStyle(
-                        color: Colors.blueGrey,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  scenario.name,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: navy,
+                  ),
                 ),
               ),
-              IconButton(
-                tooltip: 'Manage appliances',
-                onPressed: () => _manageGroup(scenario, priority, title),
-                icon: const Icon(Icons.edit_outlined, color: navy),
+              if (isActive) const Icon(Icons.check_circle, color: teal),
+              PopupMenuButton<String>(
+                onSelected: (value) {
+                  if (value == 'edit') _editScenario(scenario);
+                  if (value == 'delete') _deleteScenario(scenario);
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
               ),
             ],
+          ),
+          if (scenario.description.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              scenario.description,
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+            ),
+          ],
+          const SizedBox(height: 13),
+          Row(
+            children: [
+              const Icon(Icons.devices_other, size: 17, color: teal),
+              const SizedBox(width: 7),
+              Text(
+                '$assigned / $total appliances assigned',
+                style: const TextStyle(fontSize: 12, color: navy),
+              ),
+              const Spacer(),
+              Text(
+                'Battery reserve: ${scenario.batteryReservePercent}%',
+                style: const TextStyle(fontSize: 12, color: navy),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: isActive
+                ? OutlinedButton(
+                    onPressed: _store.deactivateScenario,
+                    child: const Text('Deactivate'),
+                  )
+                : ElevatedButton(
+                    onPressed: assigned == total && total > 0
+                        ? () => _activateScenario(scenario)
+                        : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: navy,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Activate Scenario'),
+                  ),
+          ),
+          if (!isActive && (assigned != total || total == 0))
+            Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Text(
+                total == 0
+                    ? 'Add appliances before activating this scenario.'
+                    : 'Assign all appliances before activating.',
+                style: const TextStyle(fontSize: 11, color: Colors.orange),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _createScenario() async {
+    final result = await Navigator.push<EnergyScenario>(
+      context,
+      MaterialPageRoute(builder: (_) => const ScenarioEditorScreen()),
+    );
+
+    if (result == null) return;
+
+    if (!_store.addScenario(result)) {
+      _showMessage('A scenario with this name already exists.');
+    }
+  }
+
+  Future<void> _editScenario(EnergyScenario scenario) async {
+    final result = await Navigator.push<EnergyScenario>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ScenarioEditorScreen(scenario: scenario),
+      ),
+    );
+
+    if (result == null) return;
+
+    if (!_store.updateScenario(result)) {
+      _showMessage('A scenario with this name already exists.');
+    }
+  }
+
+  void _activateScenario(EnergyScenario scenario) {
+    final success = _store.activateScenario(scenario.id);
+    if (!success) {
+      _showMessage('Could not activate this scenario.');
+    }
+  }
+
+  Future<void> _deleteScenario(EnergyScenario scenario) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Scenario?'),
+        content: Text('Delete "${scenario.name}"? This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      _store.deleteScenario(scenario.id);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showGuide() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ScenarioGuideScreen()),
+    );
+  }
+}
+
+class ScenarioGuideScreen extends StatelessWidget {
+  const ScenarioGuideScreen({super.key});
+
+  static const Color navy = Color(0xFF17365D);
+  static const Color teal = Color(0xFF0D9488);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F9FC),
+      appBar: AppBar(
+        title: const Text('Scenario Guide'),
+        backgroundColor: navy,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [navy, Color(0xFF286A83)]),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.energy_savings_leaf, color: Colors.white, size: 38),
+                SizedBox(height: 16),
+                Text(
+                  'Design Your Energy Strategy',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 9),
+                Text(
+                  'A scenario is a set of rules that tells HySEM '
+                  'how to prioritize your appliances under different '
+                  'energy conditions.',
+                  style: TextStyle(color: Colors.white, height: 1.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          _guideSection(
+            '1. Organize your appliances',
+            'Choose how important each appliance is in this scenario.',
+            [
+              _guidePriority(
+                Icons.priority_high,
+                'Critical',
+                'Essential appliances, such as a refrigerator.',
+                const Color(0xFFD9534F),
+              ),
+              _guidePriority(
+                Icons.remove,
+                'Medium',
+                'Useful appliances, such as lighting or a television.',
+                const Color(0xFFE4A33B),
+              ),
+              _guidePriority(
+                Icons.low_priority,
+                'Low',
+                'Flexible appliances, such as a washing machine.',
+                teal,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _guideSection(
+            '2. Understand grid conditions',
+            'You can set different behavior depending on whether '
+                'public electricity is available.',
+            [
+              _guidePriority(
+                Icons.electrical_services,
+                'Grid available',
+                'Choose how each priority group should behave when '
+                    'public electricity is available.',
+                teal,
+              ),
+              _guidePriority(
+                Icons.battery_alert,
+                'Grid unavailable',
+                'Choose which appliances operate, wait, or stay off '
+                    'when public electricity is unavailable.',
+                navy,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _guideSection(
+            '3. Protect your battery',
+            'Set a minimum battery percentage to preserve. '
+                'HySEM can use this setting when applying scenario rules.',
+            [
+              _guidePriority(
+                Icons.battery_charging_full,
+                'Battery reserve',
+                'For example, a 20% reserve means keeping that '
+                    'percentage available as a protection target.',
+                teal,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _guideSection(
+            '4. Optional weather forecast',
+            'Enable weather information if you want future energy '
+                'decisions to consider expected solar conditions.',
+            [
+              _guidePriority(
+                Icons.cloud,
+                'Weather',
+                'Cloud forecasts can help estimate solar availability.',
+                navy,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _guideSection(
+            'Example ideas',
+            'These are examples to inspire your own scenarios. '
+                'They are not added automatically.',
+            [
+              _guidePriority(
+                Icons.home,
+                'Family Evening',
+                'Keep essential appliances operating while delaying '
+                    'flexible loads.',
+                teal,
+              ),
+              _guidePriority(
+                Icons.beach_access,
+                'Vacation',
+                'Keep only essential appliances operating.',
+                navy,
+              ),
+              _guidePriority(
+                Icons.battery_saver,
+                'Battery Protection',
+                'Preserve battery charge when grid electricity is absent.',
+                const Color(0xFFE4A33B),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4DF),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Text(
+              'Important: Scenario settings are currently stored '
+              'in the app only. Real appliance control through ESP32 '
+              'will be connected later. Critical priority does not '
+              'override battery, inverter, or electrical safety limits.',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: Color(0xFF76521C),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _guideSection(
+    String title,
+    String description,
+    List<Widget> children,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              color: navy,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
           ),
           const SizedBox(height: 7),
           Text(
             description,
-            style: const TextStyle(color: Colors.blueGrey, fontSize: 13),
-          ),
-          const SizedBox(height: 9),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: groupBackground.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              _ruleFor(priority, scenario.id),
-              style: TextStyle(
-                color: color,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+            style: const TextStyle(
+              color: Colors.black54,
+              height: 1.45,
+              fontSize: 13,
             ),
           ),
-          const SizedBox(height: 9),
-          if (appliances.isEmpty)
-            const Text(
-              'No appliances assigned yet.',
-              style: TextStyle(color: Colors.blueGrey, fontSize: 13),
-            )
-          else
-            ...appliances.map(
-              (appliance) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.electrical_services_outlined,
-                      color: navy,
-                      size: 19,
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        appliance.name,
-                        style: const TextStyle(
-                          color: navy,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '${appliance.power} W',
-                      style: const TextStyle(
-                        color: Colors.blueGrey,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          const SizedBox(height: 12),
+          ...children,
         ],
       ),
     );
   }
 
-  // ADD OR REMOVE APPLIANCES FROM A SCENARIO GROUP
-
-  Future<void> _manageGroup(
-    _Scenario scenario,
-    AppliancePriority priority,
-    String groupName,
-  ) async {
-    if (_store.appliances.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Add appliances from the Appliances page first.'),
-        ),
-      );
-      return;
-    }
-
-    final groups = _scenarioGroups[scenario.id]!;
-    final selected = Set<String>.from(groups[priority]!);
-
-    final result = await showDialog<Set<String>>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, updateDialog) {
-            return AlertDialog(
-              title: Text('Manage $groupName Appliances'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: _store.appliances.map((appliance) {
-                      final isSelected = selected.contains(appliance.id);
-
-                      final assignedElsewhere = groups.entries.any(
-                        (entry) =>
-                            entry.key != priority &&
-                            entry.value.contains(appliance.id),
-                      );
-
-                      return CheckboxListTile(
-                        value: isSelected,
-                        activeColor: teal,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          appliance.name,
-                          style: const TextStyle(
-                            color: navy,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text('${appliance.power} W'),
-                        onChanged: (checked) {
-                          updateDialog(() {
-                            if (checked == true) {
-                              selected.add(appliance.id);
-                            } else {
-                              selected.remove(appliance.id);
-                            }
-                          });
-                        },
-                        secondary: assignedElsewhere && !isSelected
-                            ? const Icon(
-                                Icons.swap_horiz,
-                                color: Colors.blueGrey,
-                                size: 19,
-                              )
-                            : null,
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(dialogContext, Set<String>.from(selected));
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: navy,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Save'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (!mounted || result == null) return;
-
-    setState(() {
-      // Remove selected appliances from other groups in this scenario.
-      for (final entry in groups.entries) {
-        if (entry.key != priority) {
-          entry.value.removeAll(result);
-        }
-      }
-
-      groups[priority]!
-        ..clear()
-        ..addAll(result);
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$groupName group updated for ${scenario.name}.')),
-    );
-  }
-
-  // CUSTOM SCENARIOS
-
-  Widget _buildCustomManagement() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEAF0FA),
-        borderRadius: BorderRadius.circular(15),
-      ),
+  static Widget _guidePriority(
+    IconData icon,
+    String title,
+    String description,
+    Color color,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.add_circle_outline, color: navy, size: 30),
+          CircleAvatar(
+            radius: 19,
+            backgroundColor: color.withOpacity(0.12),
+            child: Icon(icon, color: color, size: 20),
+          ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Create Your Own Scenario',
-                  style: TextStyle(
-                    color: navy,
+                  title,
+                  style: const TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 14,
+                    color: navy,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
-                  'Set up your own energy strategy.',
-                  style: TextStyle(color: Colors.blueGrey, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          ElevatedButton(
-            onPressed: _addCustomScenario,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: navy,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<_Scenario?> _showScenarioForm({_Scenario? existing}) async {
-    final nameController = TextEditingController(text: existing?.name ?? '');
-    final descriptionController = TextEditingController(
-      text: existing?.description ?? '',
-    );
-
-    String? error;
-
-    final result = await showDialog<_Scenario>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, updateDialog) {
-            return AlertDialog(
-              title: Text(
-                existing == null ? 'Create Scenario' : 'Edit Scenario',
-                style: const TextStyle(
-                  color: navy,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Scenario name'),
-                    const SizedBox(height: 7),
-                    TextField(
-                      controller: nameController,
-                      maxLength: 30,
-                      decoration: const InputDecoration(
-                        hintText: 'e.g. Vacation Mode',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text('Description'),
-                    const SizedBox(height: 7),
-                    TextField(
-                      controller: descriptionController,
-                      maxLength: 100,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        hintText: 'Describe your scenario...',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        error!,
-                        style: const TextStyle(color: Colors.red, fontSize: 12),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    final name = nameController.text.trim();
-                    final description = descriptionController.text.trim();
-
-                    if (name.isEmpty || description.isEmpty) {
-                      updateDialog(() {
-                        error = 'Enter a name and description.';
-                      });
-                      return;
-                    }
-
-                    final duplicate = _allScenarios.any(
-                      (item) =>
-                          item.id != existing?.id &&
-                          item.name.toLowerCase() == name.toLowerCase(),
-                    );
-
-                    if (duplicate) {
-                      updateDialog(() {
-                        error = 'This scenario name already exists.';
-                      });
-                      return;
-                    }
-
-                    Navigator.pop(
-                      dialogContext,
-                      _Scenario(
-                        id:
-                            existing?.id ??
-                            DateTime.now().microsecondsSinceEpoch.toString(),
-                        name: name,
-                        description: description,
-                        icon: Icons.tune,
-                        color: const Color(0xFF315D91),
-                        backgroundColor: const Color(0xFFEAF0FA),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: navy,
-                    foregroundColor: Colors.white,
+                  description,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: Colors.black54,
                   ),
-                  child: Text(existing == null ? 'Create' : 'Save'),
                 ),
               ],
-            );
-          },
-        );
-      },
-    );
-
-    nameController.dispose();
-    descriptionController.dispose();
-
-    return result;
-  }
-
-  Future<void> _addCustomScenario() async {
-    final scenario = await _showScenarioForm();
-
-    if (!mounted || scenario == null) return;
-
-    setState(() {
-      _customScenarios.add(scenario);
-      _createScenarioConfiguration(scenario.id);
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Scenario created. You can now configure its groups.'),
-      ),
-    );
-  }
-
-  Future<void> _editCustomScenario(_Scenario oldScenario) async {
-    final updated = await _showScenarioForm(existing: oldScenario);
-
-    if (!mounted || updated == null) return;
-
-    setState(() {
-      final index = _customScenarios.indexWhere(
-        (scenario) => scenario.id == oldScenario.id,
-      );
-
-      if (index != -1) {
-        _customScenarios[index] = updated;
-      }
-    });
-  }
-
-  Future<void> _deleteCustomScenario(_Scenario scenario) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Scenario?'),
-        content: Text(
-          'Delete "${scenario.name}" and its appliance configuration?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted || confirmed != true) return;
-
-    setState(() {
-      _customScenarios.removeWhere((item) => item.id == scenario.id);
-
-      _scenarioGroups.remove(scenario.id);
-
-      if (_activeScenarioId == scenario.id) {
-        _activeScenarioId = 'normal';
-      }
-    });
-  }
-
-  // GUIDE
-
-  void _showGuide() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text(
-          'How Scenarios Work',
-          style: TextStyle(color: navy, fontWeight: FontWeight.bold),
-        ),
-        content: const SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'A scenario tells HySEM how to prioritize your appliances '
-                'under different energy conditions.',
-                style: TextStyle(height: 1.5),
-              ),
-              SizedBox(height: 15),
-              Text(
-                '1. Choose a scenario',
-                style: TextStyle(color: navy, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                'Select Normal, Solar Saving, Battery Protection or Emergency.',
-              ),
-              SizedBox(height: 12),
-              Text(
-                '2. Configure appliance groups',
-                style: TextStyle(color: navy, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                'Use the edit icon beside Critical, Medium or Low '
-                'to assign appliances to that group.',
-              ),
-              SizedBox(height: 12),
-              Text(
-                '3. Create your own scenario',
-                style: TextStyle(color: navy, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                'Create a custom scenario, then configure its groups '
-                'separately.',
-              ),
-              SizedBox(height: 12),
-              Text(
-                'Important',
-                style: TextStyle(color: navy, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                'Each scenario has its own appliance configuration. '
-                'Changing one scenario does not change the others.',
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: navy,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInformationNote() {
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEAF0FA),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, color: navy, size: 20),
-          SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              'These settings currently configure the app interface only. '
-              'Automatic energy management and ESP32 control will be '
-              'connected in a later stage.',
-              style: TextStyle(color: navy, fontSize: 12, height: 1.5),
             ),
           ),
         ],
@@ -1093,20 +662,394 @@ class _ScenariosScreenState extends State<ScenariosScreen> {
   }
 }
 
-class _Scenario {
-  final String id;
-  final String name;
-  final String description;
-  final IconData icon;
-  final Color color;
-  final Color backgroundColor;
+class ScenarioEditorScreen extends StatefulWidget {
+  final EnergyScenario? scenario;
 
-  const _Scenario({
-    required this.id,
-    required this.name,
-    required this.description,
-    required this.icon,
-    required this.color,
-    required this.backgroundColor,
-  });
+  const ScenarioEditorScreen({super.key, this.scenario});
+
+  @override
+  State<ScenarioEditorScreen> createState() => _ScenarioEditorScreenState();
+}
+
+class _ScenarioEditorScreenState extends State<ScenarioEditorScreen> {
+  static const Color navy = Color(0xFF17365D);
+  static const Color teal = Color(0xFF0D9488);
+
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _descriptionController = TextEditingController();
+
+  final Map<String, AppliancePriority> _assignments = {};
+
+  final Map<AppliancePriority, ScenarioApplianceAction> _gridAvailable = {
+    AppliancePriority.critical: ScenarioApplianceAction.operate,
+    AppliancePriority.medium: ScenarioApplianceAction.operate,
+    AppliancePriority.low: ScenarioApplianceAction.operate,
+  };
+
+  final Map<AppliancePriority, ScenarioApplianceAction> _gridUnavailable = {
+    AppliancePriority.critical: ScenarioApplianceAction.operate,
+    AppliancePriority.medium: ScenarioApplianceAction.delay,
+    AppliancePriority.low: ScenarioApplianceAction.keepOff,
+  };
+
+  int _batteryReserve = 20;
+  bool _useWeather = false;
+
+  List<Appliance> get _appliances => ApplianceStore.instance.appliances;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final scenario = widget.scenario;
+    if (scenario == null) return;
+
+    _nameController.text = scenario.name;
+    _descriptionController.text = scenario.description;
+    _assignments.addAll(scenario.appliancePriorities);
+    _gridAvailable.addAll(scenario.gridAvailableRules);
+    _gridUnavailable.addAll(scenario.gridUnavailableRules);
+    _batteryReserve = scenario.batteryReservePercent;
+    _useWeather = scenario.useWeatherForecast;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F9FC),
+      appBar: AppBar(
+        title: Text(
+          widget.scenario == null ? 'Create Scenario' : 'Edit Scenario',
+        ),
+        backgroundColor: navy,
+        foregroundColor: Colors.white,
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(18),
+          children: [
+            _sectionTitle('1. Scenario details'),
+            _card(
+              Column(
+                children: [
+                  TextFormField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Scenario name',
+                      hintText: 'Example: Family Evening',
+                      prefixIcon: Icon(Icons.edit),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Enter a scenario name.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 15),
+                  TextFormField(
+                    controller: _descriptionController,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      hintText: 'What is this scenario for?',
+                      prefixIcon: Icon(Icons.notes),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            _sectionTitle('2. Assign appliance priorities'),
+            _card(
+              _appliances.isEmpty
+                  ? const Text(
+                      'No appliances added yet. Add appliances first '
+                      'from the Appliances page.',
+                      style: TextStyle(color: Colors.black54),
+                    )
+                  : Column(
+                      children: [
+                        const Text(
+                          'Every appliance must belong to one priority group.',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                        const SizedBox(height: 12),
+                        ..._appliances.map(_applianceAssignment),
+                      ],
+                    ),
+            ),
+            const SizedBox(height: 22),
+            _sectionTitle('3. Grid behavior'),
+            _card(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'When public grid is available',
+                    style: TextStyle(fontWeight: FontWeight.bold, color: teal),
+                  ),
+                  const SizedBox(height: 8),
+                  ...AppliancePriority.values.map(
+                    (priority) => _ruleDropdown(priority, _gridAvailable),
+                  ),
+                  const Divider(height: 28),
+                  const Text(
+                    'When public grid is unavailable',
+                    style: TextStyle(fontWeight: FontWeight.bold, color: navy),
+                  ),
+                  const SizedBox(height: 8),
+                  ...AppliancePriority.values.map(
+                    (priority) => _ruleDropdown(priority, _gridUnavailable),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            _sectionTitle('4. Energy protection'),
+            _card(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Minimum battery reserve',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      Text(
+                        '$_batteryReserve%',
+                        style: const TextStyle(
+                          color: teal,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: _batteryReserve.toDouble(),
+                    min: 0,
+                    max: 100,
+                    divisions: 20,
+                    activeColor: teal,
+                    label: '$_batteryReserve%',
+                    onChanged: (value) {
+                      setState(() => _batteryReserve = value.round());
+                    },
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _useWeather,
+                    activeColor: teal,
+                    title: const Text('Use weather forecast'),
+                    subtitle: const Text(
+                      'Consider expected solar conditions in future decisions.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (value) {
+                      setState(() => _useWeather = value);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 25),
+            SizedBox(
+              height: 52,
+              child: ElevatedButton.icon(
+                onPressed: _saveScenario,
+                icon: const Icon(Icons.check),
+                label: const Text(
+                  'Save Scenario',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: navy,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'These settings configure the app only. Real hardware '
+              'control will be connected later.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.bold,
+          color: navy,
+        ),
+      ),
+    );
+  }
+
+  Widget _card(Widget child) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _applianceAssignment(Appliance appliance) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          const Icon(Icons.electrical_services, color: teal),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  appliance.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  '${appliance.power} W',
+                  style: const TextStyle(color: Colors.grey, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          DropdownButton<AppliancePriority>(
+            value: _assignments[appliance.id],
+            hint: const Text('Assign'),
+            underline: const SizedBox(),
+            items: AppliancePriority.values.map((priority) {
+              return DropdownMenuItem(
+                value: priority,
+                child: Text(_priorityName(priority)),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => _assignments[appliance.id] = value);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ruleDropdown(
+    AppliancePriority priority,
+    Map<AppliancePriority, ScenarioApplianceAction> rules,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(child: Text(_priorityName(priority))),
+          DropdownButton<ScenarioApplianceAction>(
+            value: rules[priority],
+            underline: const SizedBox(),
+            items: ScenarioApplianceAction.values.map((action) {
+              return DropdownMenuItem(
+                value: action,
+                child: Text(_actionName(action)),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => rules[priority] = value);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _priorityName(AppliancePriority priority) {
+    switch (priority) {
+      case AppliancePriority.critical:
+        return 'Critical';
+      case AppliancePriority.medium:
+        return 'Medium';
+      case AppliancePriority.low:
+        return 'Low';
+    }
+  }
+
+  String _actionName(ScenarioApplianceAction action) {
+    switch (action) {
+      case ScenarioApplianceAction.operate:
+        return 'Operate';
+      case ScenarioApplianceAction.delay:
+        return 'Delay';
+      case ScenarioApplianceAction.keepOff:
+        return 'Keep Off';
+    }
+  }
+
+  void _saveScenario() {
+    if (!_formKey.currentState!.validate()) return;
+
+    final missing = _appliances.where(
+      (appliance) => !_assignments.containsKey(appliance.id),
+    );
+
+    if (missing.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please assign every appliance to a priority group.'),
+        ),
+      );
+      return;
+    }
+
+    final scenario = EnergyScenario(
+      id:
+          widget.scenario?.id ??
+          DateTime.now().microsecondsSinceEpoch.toString(),
+      name: _nameController.text.trim(),
+      description: _descriptionController.text.trim(),
+      appliancePriorities: Map<String, AppliancePriority>.from(_assignments),
+      gridAvailableRules: Map<AppliancePriority, ScenarioApplianceAction>.from(
+        _gridAvailable,
+      ),
+      gridUnavailableRules:
+          Map<AppliancePriority, ScenarioApplianceAction>.from(
+            _gridUnavailable,
+          ),
+      batteryReservePercent: _batteryReserve,
+      useWeatherForecast: _useWeather,
+    );
+
+    Navigator.pop(context, scenario);
+  }
 }

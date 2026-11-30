@@ -5,6 +5,11 @@ import 'welcome_screen.dart';
 import 'appliances_screen.dart';
 import 'appliance_store.dart';
 import 'scenarios_screen.dart';
+import 'scenario_store.dart';
+import 'history_screen.dart';
+import 'settings_screen.dart';
+import 'notifications_screen.dart';
+import 'notification_store.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -19,13 +24,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   static const Color background = Color(0xFFF7F9FC);
 
   final ApplianceStore _store = ApplianceStore.instance;
+  final ScenarioStore _scenarioStore = ScenarioStore.instance;
+  final NotificationStore _notificationStore = NotificationStore.instance;
 
   int _selectedIndex = 0;
 
   @override
   void initState() {
     super.initState();
+
     _store.addListener(_onStoreChanged);
+    _scenarioStore.addListener(_onStoreChanged);
+    _notificationStore.addListener(_onStoreChanged);
   }
 
   void _onStoreChanged() {
@@ -37,6 +47,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void dispose() {
     _store.removeListener(_onStoreChanged);
+    _scenarioStore.removeListener(_onStoreChanged);
+    _notificationStore.removeListener(_onStoreChanged);
     super.dispose();
   }
 
@@ -60,14 +72,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  void _openNotifications() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const NotificationsScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
       _buildDashboard(),
       const AppliancesScreen(),
       const ScenariosScreen(),
-      _buildPlaceholder('History', Icons.bar_chart),
-      _buildPlaceholder('Settings', Icons.settings),
+      const HistoryScreen(),
+      const SettingsScreen(),
     ];
 
     return Scaffold(
@@ -123,12 +142,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final int runningCount = _store.runningCount;
     final int totalCount = _store.totalCount;
 
+    final activeScenario = _scenarioStore.activeScenario;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
+          // HEADER
           Row(
             children: [
               const Expanded(
@@ -150,20 +171,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                 ),
               ),
+
+              // NOTIFICATIONS
               IconButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Notifications will be available soon.'),
+                onPressed: _openNotifications,
+                tooltip: 'Notifications',
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(
+                      Icons.notifications_none_rounded,
+                      color: navy,
+                      size: 28,
                     ),
-                  );
-                },
-                icon: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: navy,
-                  size: 27,
+                    if (_notificationStore.unreadCount > 0)
+                      Positioned(
+                        top: -7,
+                        right: -8,
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          constraints: const BoxConstraints(
+                            minWidth: 19,
+                            minHeight: 19,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Text(
+                              _notificationStore.unreadCount > 99
+                                  ? '99+'
+                                  : '${_notificationStore.unreadCount}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
+
+              // LOGOUT
               IconButton(
                 onPressed: _logout,
                 icon: const Icon(Icons.logout, color: navy, size: 25),
@@ -174,7 +227,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           const SizedBox(height: 24),
 
-          // Energy Overview
+          // ENERGY OVERVIEW
           const Text(
             'Energy Overview',
             style: TextStyle(
@@ -185,7 +238,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 14),
 
-          // ESP32 Connection Status
+          // ESP32 CONNECTION STATUS
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             decoration: BoxDecoration(
@@ -221,7 +274,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           const SizedBox(height: 22),
 
-          // Energy Sources
+          // ENERGY SOURCES
           const Text(
             'Energy Sources',
             style: TextStyle(
@@ -268,7 +321,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           const SizedBox(height: 22),
 
-          // Total Household Consumption
+          // TOTAL HOUSEHOLD CONSUMPTION
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(22),
@@ -320,7 +373,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           const SizedBox(height: 24),
 
-          // Energy Flow
+          // ENERGY FLOW
           const Text(
             'Energy Flow',
             style: TextStyle(
@@ -341,7 +394,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             child: Column(
               children: [
-                // Active Energy Source
+                // ACTIVE ENERGY SOURCE
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 20),
@@ -399,7 +452,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                 const SizedBox(height: 14),
 
-                // Household Loads
+                // HOUSEHOLD LOADS
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 20),
@@ -443,11 +496,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           const SizedBox(height: 24),
 
-          // Active Scenario and Active Appliances
+          // ACTIVE SCENARIO AND ACTIVE APPLIANCES
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Active Scenario
+              // ACTIVE SCENARIO
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.all(14),
@@ -470,11 +523,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ),
                       const SizedBox(height: 7),
-                      const Text(
-                        'Normal',
-                        style: TextStyle(
+                      Text(
+                        activeScenario?.name ?? 'None',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: navy,
-                          fontSize: 23,
+                          fontSize: 21,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -485,22 +540,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFDCEFE5),
+                          color: activeScenario != null
+                              ? const Color(0xFFDCEFE5)
+                              : const Color(0xFFE9EDF2),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Text(
-                          'Active',
+                        child: Text(
+                          activeScenario != null ? 'Active' : 'Not selected',
                           style: TextStyle(
-                            color: Color(0xFF23804D),
+                            color: activeScenario != null
+                                ? const Color(0xFF23804D)
+                                : Colors.blueGrey,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                       const SizedBox(height: 10),
-                      const Text(
-                        'Current operating mode',
-                        style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+                      Text(
+                        activeScenario == null
+                            ? 'Choose a scenario to manage energy.'
+                            : 'Battery reserve: '
+                                  '${activeScenario.batteryReservePercent}%',
+                        style: const TextStyle(
+                          color: Colors.blueGrey,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
@@ -509,7 +574,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
               const SizedBox(width: 12),
 
-              // Active Appliances
+              // ACTIVE APPLIANCES
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.all(14),
@@ -577,7 +642,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           const SizedBox(height: 24),
 
-          // Recent Updates
+          // RECENT UPDATES
           const Text(
             'Recent Updates',
             style: TextStyle(
@@ -655,33 +720,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Text(
             unit,
             style: const TextStyle(color: Colors.blueGrey, fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // PLACEHOLDER PAGES
-
-  Widget _buildPlaceholder(String title, IconData icon) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 55, color: teal),
-          const SizedBox(height: 15),
-          Text(
-            title,
-            style: const TextStyle(
-              color: navy,
-              fontSize: 25,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'This section will be developed next.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 15),
           ),
         ],
       ),
