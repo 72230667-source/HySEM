@@ -36,6 +36,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   supabase_flutter: ^2.18.3
   shared_preferences: ^2.5.6
+  geolocator: ^14.1.2
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
@@ -60,6 +62,7 @@ flutter:
     - assets/images/hysem_logo.png
     - assets/images/hysem_energy_illustration.png
     - assets/images/hysem_energy_illustration_cropped.png
+    - assets/images/energy_home_scene.png
 
   #   - images/a_dot_ham.jpeg
 
