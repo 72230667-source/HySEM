@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
-
 import 'notification_store.dart';
+
+// HySEM color palette
+const Color _forestGreen = Color(0xFF183D32);
+const Color _gold = Color(0xFFB89A58);
+const Color _background = Color(0xFFF6F3EA);
+const Color _cardColor = Color(0xFFFAF8F1);
+const Color _charcoal = Color(0xFF536057);
+const Color _borderColor = Color(0xFFE5DDCA);
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -10,10 +17,6 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color background = Color(0xFFF7F9FC);
-
   final NotificationStore _store = NotificationStore.instance;
 
   String selectedFilter = 'All';
@@ -47,14 +50,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final items = filteredNotifications;
 
         return Scaffold(
-          backgroundColor: background,
+          backgroundColor: _background,
           appBar: AppBar(
-            backgroundColor: Colors.white,
+            backgroundColor: _background,
             elevation: 0,
-            foregroundColor: navy,
+            foregroundColor: _forestGreen,
             title: const Text(
               'Notifications',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 22),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 23,
+                color: _forestGreen,
+              ),
             ),
             actions: [
               if (unreadCount > 0)
@@ -62,29 +69,52 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   onPressed: markAllAsRead,
                   child: const Text(
                     'Mark all read',
-                    style: TextStyle(color: teal, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: _forestGreen,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
             ],
           ),
           body: Column(
             children: [
-              // UNREAD NOTIFICATIONS SUMMARY
+              // Unread summary
               Container(
                 width: double.infinity,
-                color: Colors.white,
-                padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-                child: Text(
-                  unreadCount == 0
-                      ? 'You are all caught up.'
-                      : 'You have $unreadCount unread notifications.',
-                  style: const TextStyle(color: Colors.blueGrey, fontSize: 15),
+                margin: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+                padding: const EdgeInsets.all(17),
+                decoration: BoxDecoration(
+                  color: _cardColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: _borderColor),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      unreadCount == 0
+                          ? 'You are all caught up'
+                          : '$unreadCount unread ${unreadCount == 1 ? 'notification' : 'notifications'}',
+                      style: const TextStyle(
+                        color: _forestGreen,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    const Text(
+                      'Stay updated on your home energy system.',
+                      style: TextStyle(color: _charcoal, fontSize: 13),
+                    ),
+                  ],
                 ),
               ),
 
-              // FILTERS
+              // Filters
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+                padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
                 child: Row(
                   children: [
                     _filterButton('All'),
@@ -94,16 +124,38 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 ),
               ),
 
-              // NOTIFICATION LIST
+              // Section heading
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 5, 20, 10),
+                child: Row(
+                  children: [
+                    const Text(
+                      'Recent activity',
+                      style: TextStyle(
+                        color: _forestGreen,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${items.length} ${items.length == 1 ? 'item' : 'items'}',
+                      style: const TextStyle(color: _charcoal, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Notification list
               Expanded(
                 child: items.isEmpty
                     ? _buildEmptyState()
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
                         itemCount: items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
-                          final item = items[index];
-                          return _notificationCard(item);
+                          return _notificationCard(items[index]);
                         },
                       ),
               ),
@@ -114,8 +166,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  // FILTER BUTTON
-
+  // Filter buttons
   Widget _filterButton(String filter) {
     final selected = selectedFilter == filter;
 
@@ -126,17 +177,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         });
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 23, vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? navy : Colors.white,
+          color: selected ? _forestGreen : _cardColor,
           borderRadius: BorderRadius.circular(25),
-          border: Border.all(color: selected ? navy : const Color(0xFFE5EAF0)),
+          border: Border.all(color: selected ? _forestGreen : _borderColor),
         ),
         child: Text(
           filter,
           style: TextStyle(
-            color: selected ? Colors.white : navy,
-            fontSize: 14,
+            color: selected ? Colors.white : _forestGreen,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -144,168 +195,142 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  // NOTIFICATION CARD
-
+  // Notification card
   Widget _notificationCard(NotificationItem item) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.fromLTRB(16, 15, 12, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
+        color: item.isRead ? _cardColor : Colors.white,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: item.isRead
-              ? const Color(0xFFE5EAF0)
-              : teal.withValues(alpha: 0.35),
+              ? _borderColor
+              : _forestGreen.withValues(alpha: 0.35),
+          width: item.isRead ? 1 : 1.3,
         ),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 45,
-            height: 45,
-            decoration: BoxDecoration(
-              color: item.color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(item.icon, color: item.color, size: 25),
-          ),
-
-          const SizedBox(width: 13),
-
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.title,
-                        style: const TextStyle(
-                          color: navy,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    if (!item.isRead)
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: teal,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                  ],
-                ),
-
-                const SizedBox(height: 6),
-
-                Text(
-                  item.message,
-                  style: const TextStyle(
-                    color: Colors.blueGrey,
-                    fontSize: 14,
-                    height: 1.4,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  item.title,
+                  style: TextStyle(
+                    color: _forestGreen,
+                    fontSize: 15,
+                    fontWeight: item.isRead ? FontWeight.w500 : FontWeight.bold,
                   ),
                 ),
-
-                const SizedBox(height: 10),
-
-                Row(
-                  children: [
-                    Text(
-                      item.type,
-                      style: TextStyle(
-                        color: item.color,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      item.time,
-                      style: const TextStyle(color: Colors.grey, fontSize: 12),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 8),
-
-                Row(
-                  children: [
-                    if (!item.isRead)
-                      TextButton(
-                        onPressed: () => markAsRead(item),
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: const Size(0, 30),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text(
-                          'Mark as read',
-                          style: TextStyle(color: teal, fontSize: 13),
-                        ),
-                      )
-                    else
-                      const Text(
-                        'Read',
-                        style: TextStyle(color: Colors.grey, fontSize: 13),
-                      ),
-
-                    const Spacer(),
-
-                    IconButton(
-                      onPressed: () => removeNotification(item),
-                      icon: const Icon(
-                        Icons.close,
-                        size: 19,
-                        color: Colors.blueGrey,
-                      ),
-                      tooltip: 'Dismiss notification',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                  ],
+              ),
+              if (!item.isRead) ...[
+                const SizedBox(width: 8),
+                Container(
+                  width: 8,
+                  height: 8,
+                  margin: const EdgeInsets.only(top: 6),
+                  decoration: const BoxDecoration(
+                    color: _gold,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ],
-            ),
+              const SizedBox(width: 10),
+              IconButton(
+                onPressed: () => removeNotification(item),
+                icon: const Icon(Icons.close, size: 18, color: _charcoal),
+                tooltip: 'Dismiss notification',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 7),
+
+          Text(
+            item.message,
+            style: const TextStyle(color: _charcoal, fontSize: 13, height: 1.5),
+          ),
+
+          const SizedBox(height: 12),
+
+          Row(
+            children: [
+              Text(
+                item.type,
+                style: const TextStyle(
+                  color: _gold,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Text('•', style: TextStyle(color: _borderColor)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  item.time,
+                  style: const TextStyle(color: _charcoal, fontSize: 12),
+                ),
+              ),
+              if (!item.isRead)
+                TextButton(
+                  onPressed: () => markAsRead(item),
+                  style: TextButton.styleFrom(
+                    foregroundColor: _forestGreen,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Mark as read',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    'Read',
+                    style: TextStyle(color: _charcoal, fontSize: 12),
+                  ),
+                ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  // EMPTY STATE
-
+  // Empty state
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.notifications_none_rounded,
-            size: 65,
-            color: Colors.blueGrey.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: 15),
-          const Text(
-            'No notifications',
-            style: TextStyle(
-              color: navy,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
+      child: Padding(
+        padding: const EdgeInsets.all(25),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text(
+              'No notifications',
+              style: TextStyle(
+                color: _forestGreen,
+                fontSize: 19,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-          const SizedBox(height: 7),
-          const Text(
-            'You have no notifications in this section.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              selectedFilter == 'Unread'
+                  ? 'You have no unread notifications.'
+                  : 'Your notifications will appear here.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: _charcoal, fontSize: 14),
+            ),
+          ],
+        ),
       ),
     );
   }

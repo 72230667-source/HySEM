@@ -1,9 +1,15 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/energy_system_config.dart';
+import '../models/energy_readings.dart';
+
 import '../services/weather_service.dart';
+import '../services/energy_readings_service.dart';
+import '../services/energy_readings_realtime_service.dart';
+import '../services/energy_management_service.dart';
 
 import 'welcome_screen.dart';
 import 'appliances_screen.dart';
@@ -23,20 +29,35 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color background = Color(0xFFF7F9FC);
+  // HySEM natural color palette
+  static const Color forestGreen = Color(0xFF183D32);
+  static const Color gold = Color(0xFFB89A58);
+  static const Color cream = Color(0xFFF2EBDD);
+  static const Color charcoal = Color(0xFF536057);
+  static const Color cardColor = Color(0xFFFAF8F1);
+  static const Color borderColor = Color(0xFFE5DDCA);
+  static const Color softGreen = Color(0xFFE7EEE7);
 
   final ApplianceStore _store = ApplianceStore.instance;
   final ScenarioStore _scenarioStore = ScenarioStore.instance;
   final NotificationStore _notificationStore = NotificationStore.instance;
+
   final WeatherService _weatherService = WeatherService();
+
+  final EnergyReadingsService _readingsService = EnergyReadingsService();
+
+  final EnergyReadingsRealtimeService _realtimeService =
+      EnergyReadingsRealtimeService();
 
   int _selectedIndex = 0;
 
   WeatherData? _weather;
   bool _isLoadingWeather = false;
   String? _weatherError;
+
+  EnergyReadings? _latestReadings;
+
+  bool _isListeningToReadings = false;
 
   @override
   void initState() {
@@ -47,11 +68,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _notificationStore.addListener(_onStoreChanged);
 
     _loadWeather();
+    _loadAppliances();
   }
 
   void _onStoreChanged() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+    }
   }
+
+  // WEATHER
 
   Future<void> _loadWeather() async {
     if (!mounted || _isLoadingWeather) return;
@@ -81,16 +107,143 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  // LOAD APPLIANCES AND START REALTIME
+
+  Future<void> _loadAppliances() async {
+    try {
+      await _notificationStore.initialize();
+      await _store.initialize();
+
+      if (!mounted) return;
+
+      await _startRealtimeListening();
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not load appliances: $error'),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
+  }
+
+  // SUPABASE REALTIME CONNECTION
+
+  Future<EnergySystemConfig> _loadEnergySystemConfig() async {
+    final user = Supabase.instance.client.auth.currentUser;
+
+    if (user == null) {
+      throw Exception('User is not authenticated.');
+    }
+
+    final settings = await Supabase.instance.client
+        .from('user_settings')
+        .select(
+          'battery_type, battery_capacity_ah, battery_rated_voltage, '
+          'battery_min_voltage, battery_max_voltage',
+        )
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+    double? readNumber(String key) {
+      final value = settings?[key];
+      return value is num ? value.toDouble() : null;
+    }
+
+    return EnergySystemConfig(
+      batteryType: settings?['battery_type'] as String?,
+      batteryCapacityAh: readNumber('battery_capacity_ah'),
+      batteryRatedVoltage: readNumber('battery_rated_voltage') ?? 12.0,
+      batteryMinVoltage: readNumber('battery_min_voltage'),
+      batteryMaxVoltage: readNumber('battery_max_voltage'),
+      hasSolar: true,
+      hasPublicGrid: true,
+    );
+  }
+
+  Future<void> _evaluateEnergyReading(EnergyReadings readings) async {
+    try {
+      // Load the latest saved configuration so changes made in Settings
+      // are applied without requiring an app restart.
+      final config = await _loadEnergySystemConfig();
+
+      await EnergyManagementService.evaluateAndNotify(
+        config: config,
+        readings: readings,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Energy evaluation failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  Future<void> _startRealtimeListening() async {
+    if (_isListeningToReadings) return;
+
+    try {
+      await _realtimeService.startListening(
+        onReading: (readings) {
+          debugPrint(
+            'REALTIME READING RECEIVED: '
+            'Battery: ${readings.batteryVoltage}V, '
+            'Solar: ${readings.solarPower}W, '
+            'Consumption: ${readings.householdConsumption}W, '
+            'Grid: ${readings.gridAvailable}',
+          );
+
+          if (mounted) {
+            setState(() {
+              _latestReadings = readings;
+            });
+          }
+
+          // Evaluate readings using the battery configuration saved in Settings.
+          unawaited(_evaluateEnergyReading(readings));
+        },
+      );
+
+      _isListeningToReadings = true;
+
+      debugPrint('HySEM is listening for energy readings.');
+
+      // Retrieve the latest reading already stored in Supabase.
+      final latest = await _readingsService.getLatestReadings();
+
+      if (!mounted) return;
+
+      if (latest != null &&
+          (_latestReadings == null ||
+              latest.recordedAt.isAfter(_latestReadings!.recordedAt))) {
+        setState(() {
+          _latestReadings = latest;
+        });
+      }
+    } catch (error) {
+      debugPrint('Realtime connection failed: $error');
+    }
+  }
+
   @override
   void dispose() {
     _store.removeListener(_onStoreChanged);
     _scenarioStore.removeListener(_onStoreChanged);
     _notificationStore.removeListener(_onStoreChanged);
+
+    unawaited(_realtimeService.stopListening());
+
     super.dispose();
   }
 
+  // LOGOUT
+
   Future<void> _logout() async {
     try {
+      await _realtimeService.stopListening();
+      _isListeningToReadings = false;
+
+      _notificationStore.clearForLogout();
       await Supabase.instance.client.auth.signOut();
 
       if (!mounted) return;
@@ -106,8 +259,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Logout failed: $error')));
     }
   }
+
+  // OPEN NOTIFICATIONS
 
   void _openNotifications() {
     Navigator.push(
@@ -115,6 +276,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       MaterialPageRoute(builder: (_) => const NotificationsScreen()),
     );
   }
+
+  // MAIN BUILD
 
   @override
   Widget build(BuildContext context) {
@@ -127,42 +290,56 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: cream,
       body: SafeArea(
         child: IndexedStack(index: _selectedIndex, children: pages),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) {
-          setState(() => _selectedIndex = index);
+          setState(() {
+            _selectedIndex = index;
+          });
         },
-        backgroundColor: Colors.white,
-        indicatorColor: teal.withValues(alpha: 0.12),
+        backgroundColor: cardColor,
+        indicatorColor: softGreen,
+        elevation: 0,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((states) {
+          return TextStyle(
+            color: states.contains(WidgetState.selected)
+                ? forestGreen
+                : charcoal,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+            fontSize: 11,
+          );
+        }),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard, color: teal),
+            icon: Icon(Icons.dashboard_outlined, color: charcoal),
+            selectedIcon: Icon(Icons.dashboard, color: forestGreen),
             label: 'Dashboard',
           ),
           NavigationDestination(
-            icon: Icon(Icons.electrical_services_outlined),
-            selectedIcon: Icon(Icons.electrical_services, color: teal),
+            icon: Icon(Icons.electrical_services_outlined, color: charcoal),
+            selectedIcon: Icon(Icons.electrical_services, color: forestGreen),
             label: 'Appliances',
           ),
           NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune, color: teal),
+            icon: Icon(Icons.tune_outlined, color: charcoal),
+            selectedIcon: Icon(Icons.tune, color: forestGreen),
             label: 'Scenarios',
           ),
           NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart, color: teal),
+            icon: Icon(Icons.bar_chart_outlined, color: charcoal),
+            selectedIcon: Icon(Icons.bar_chart, color: forestGreen),
             label: 'History',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings, color: teal),
+            icon: Icon(Icons.settings_outlined, color: charcoal),
+            selectedIcon: Icon(Icons.settings, color: forestGreen),
             label: 'Settings',
           ),
         ],
@@ -178,40 +355,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final activeScenario = _scenarioStore.activeScenario;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildHeader(),
-          const SizedBox(height: 14),
-
-          _buildEsp32Status(),
-          const SizedBox(height: 10),
-
-          _buildWeatherCard(),
-          const SizedBox(height: 16),
-
-          _buildEnergyDiagram(),
-          const SizedBox(height: 18),
-
-          SizedBox(
-            height: 218,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _buildDistributionCard(height: 218)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _buildScenarioCard(activeScenario, height: 218),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
+          const SizedBox(height: 25),
+          _buildConnectionAndWeather(),
+          const SizedBox(height: 28),
+          _buildEnergyOverview(),
+          const SizedBox(height: 28),
+          _buildDistribution(),
+          const SizedBox(height: 28),
+          _buildScenario(activeScenario),
+          const SizedBox(height: 28),
           _buildSystemStatus(runningCount, totalCount),
-          const SizedBox(height: 22),
-
+          const SizedBox(height: 28),
           _buildRecentUpdates(),
         ],
       ),
@@ -225,46 +384,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return Row(
       children: [
-        const Expanded(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              const Text(
                 'HySEM',
                 style: TextStyle(
-                  fontSize: 29,
-                  fontWeight: FontWeight.bold,
-                  color: navy,
-                  letterSpacing: -0.8,
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  color: forestGreen,
+                  letterSpacing: -1,
                 ),
               ),
-              SizedBox(height: 3),
-              Text(
+              const SizedBox(height: 3),
+              const Text(
                 'Smart Energy Management',
-                style: TextStyle(fontSize: 13, color: Colors.blueGrey),
+                style: TextStyle(color: charcoal, fontSize: 13),
               ),
             ],
           ),
         ),
-        _headerButton(
+        _headerAction(
           icon: Icons.notifications_none_rounded,
-          color: const Color(0xFFE4F6F3),
+          tooltip: 'Alerts',
           onTap: _openNotifications,
           badge: unread > 0 ? (unread > 99 ? '99+' : '$unread') : null,
         ),
-        const SizedBox(width: 10),
-        _headerButton(
+        const SizedBox(width: 9),
+        _headerAction(
           icon: Icons.logout_rounded,
-          color: const Color(0xFFEAF2FA),
+          tooltip: 'Log out',
           onTap: _logout,
         ),
       ],
     );
   }
 
-  Widget _headerButton({
+  Widget _headerAction({
     required IconData icon,
-    required Color color,
+    required String tooltip,
     required VoidCallback onTap,
     String? badge,
   }) {
@@ -272,37 +431,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
       clipBehavior: Clip.none,
       children: [
         Material(
-          color: color,
-          borderRadius: BorderRadius.circular(15),
+          color: cardColor,
+          borderRadius: BorderRadius.circular(11),
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(11),
             child: SizedBox(
-              width: 47,
-              height: 47,
-              child: Icon(icon, color: navy, size: 23),
+              width: 43,
+              height: 43,
+              child: Tooltip(
+                message: tooltip,
+                child: Icon(icon, color: forestGreen, size: 21),
+              ),
             ),
           ),
         ),
         if (badge != null)
           Positioned(
             right: -5,
-            top: -5,
+            top: -6,
             child: Container(
-              padding: const EdgeInsets.all(4),
-              constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
               decoration: const BoxDecoration(
-                color: Colors.red,
-                shape: BoxShape.circle,
+                color: gold,
+                borderRadius: BorderRadius.all(Radius.circular(10)),
               ),
-              child: Center(
-                child: Text(
-                  badge,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 9,
-                    fontWeight: FontWeight.bold,
-                  ),
+              child: Text(
+                badge,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
             ),
@@ -311,572 +470,515 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ESP32 CONNECTION STATUS
+  // CONNECTION AND WEATHER
 
-  Widget _buildEsp32Status() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: _cardDecoration(radius: 16),
+  Widget _buildConnectionAndWeather() {
+    return IntrinsicHeight(
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.memory_rounded, color: navy, size: 23),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'ESP32 Device',
-                  style: TextStyle(
-                    color: navy,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 3),
-                Text(
-                  'Waiting for device connection',
-                  style: TextStyle(color: Colors.blueGrey, fontSize: 11),
-                ),
-              ],
+          Expanded(child: _buildConnectionStatus()),
+          const SizedBox(width: 12),
+          Expanded(child: _buildWeather()),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConnectionStatus() {
+    final hasReadings = _latestReadings != null;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
+      decoration: _sectionDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'CLOUD CONNECTION',
+            style: TextStyle(
+              color: charcoal,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF1E6),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Text(
-              'Not Connected',
-              style: TextStyle(
-                color: Color(0xFFB96A20),
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
+          const SizedBox(height: 12),
+          const Row(
+            children: [
+              Icon(Icons.cloud_done_outlined, color: forestGreen, size: 21),
+              SizedBox(width: 7),
+              Text(
+                'Supabase',
+                style: TextStyle(
+                  color: forestGreen,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: hasReadings ? forestGreen : gold,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  hasReadings ? 'Live data received' : 'Waiting for data',
+                  style: const TextStyle(
+                    color: charcoal,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            'ESP32 hardware connection pending',
+            style: TextStyle(color: charcoal, fontSize: 10),
           ),
         ],
       ),
     );
   }
 
-  // WEATHER CARD
+  // WEATHER
 
-  Widget _buildWeatherCard() {
-    IconData weatherIcon = Icons.cloud_rounded;
-    Color weatherColor = const Color(0xFFE3A12F);
+  Widget _buildWeather() {
+    IconData weatherIcon = Icons.cloud_outlined;
+    Color weatherColor = charcoal;
 
     if (_weather != null) {
       final code = _weather!.weatherCode;
 
       if (code == 0) {
-        weatherIcon = Icons.wb_sunny_rounded;
-        weatherColor = const Color(0xFFE3A12F);
+        weatherIcon = Icons.wb_sunny_outlined;
+        weatherColor = gold;
       } else if ([1, 2].contains(code)) {
-        weatherIcon = Icons.cloud_queue_rounded;
+        weatherIcon = Icons.cloud_queue_outlined;
       } else if ([3, 45, 48].contains(code)) {
-        weatherIcon = Icons.cloud_rounded;
-        weatherColor = Colors.blueGrey;
+        weatherIcon = Icons.cloud_outlined;
       } else if ([95, 96, 99].contains(code)) {
-        weatherIcon = Icons.thunderstorm_rounded;
-        weatherColor = Colors.indigo;
-      } else if ([71, 73, 75, 77, 85, 86].contains(code)) {
-        weatherIcon = Icons.ac_unit_rounded;
-        weatherColor = Colors.lightBlue;
+        weatherIcon = Icons.thunderstorm_outlined;
       } else {
-        weatherIcon = Icons.water_drop_rounded;
-        weatherColor = Colors.blue;
+        weatherIcon = Icons.water_drop_outlined;
       }
     }
 
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: _cardDecoration(radius: 16),
-      child: Row(
-        children: [
-          Icon(weatherIcon, color: weatherColor, size: 29),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Local Weather',
-                  style: TextStyle(
-                    color: navy,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                if (_isLoadingWeather)
-                  const Text(
-                    'Getting weather...',
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 11),
-                  )
-                else if (_weatherError != null)
-                  Text(
-                    _weatherError!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.blueGrey,
-                      fontSize: 11,
-                    ),
-                  )
-                else if (_weather != null)
-                  Text(
-                    _weather!.condition,
-                    style: const TextStyle(
-                      color: Colors.blueGrey,
-                      fontSize: 11,
-                    ),
-                  )
-                else
-                  const Text(
-                    'Weather unavailable',
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 11),
-                  ),
-              ],
-            ),
-          ),
-          if (_weather != null)
-            Text(
-              '${_weather!.temperature.round()}°C',
-              style: const TextStyle(
-                color: navy,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
-            )
-          else if (_isLoadingWeather)
-            const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2, color: teal),
-            )
-          else
-            IconButton(
-              onPressed: _loadWeather,
-              icon: const Icon(Icons.refresh_rounded, color: teal),
-              tooltip: 'Retry weather',
-            ),
-        ],
-      ),
-    );
-  }
-
-  // HOUSE IMAGE / ENERGY OVERVIEW
-
-  Widget _buildEnergyDiagram() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isPhone = constraints.maxWidth < 420;
-
-        return Container(
-          width: double.infinity,
-          decoration: _cardDecoration(radius: 20),
-          clipBehavior: Clip.antiAlias,
-          child: AspectRatio(
-            aspectRatio: isPhone ? 1.78 : 2.05,
-            child: LayoutBuilder(
-              builder: (context, imageConstraints) {
-                final width = imageConstraints.maxWidth;
-                final compact = width < 380;
-
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.asset(
-                      'assets/images/energy_home_scene.png',
-                      fit: BoxFit.cover,
-                      alignment: Alignment.center,
-                      errorBuilder: (context, error, stackTrace) {
-                        return Container(
-                          color: const Color(0xFFEAF2F8),
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.all(18),
-                          child: const Text(
-                            'House image missing.\n'
-                            'Add assets/images/energy_home_scene.png',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: navy, fontSize: 12),
-                          ),
-                        );
-                      },
-                    ),
-                    const Positioned.fill(
-                      child: ColoredBox(color: Color(0x08000000)),
-                    ),
-                    Positioned(
-                      top: 8,
-                      left: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: navy.withValues(alpha: 0.97),
-                          borderRadius: BorderRadius.circular(18),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.18),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Text(
-                          'Energy Overview',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: compact ? 13 : 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: compact ? 48 : 52,
-                      left: 8,
-                      child: _readingPanel(
-                        title: 'SOLAR',
-                        value: '1,250 W',
-                        color: const Color(0xFFE39A24),
-                        icon: Icons.wb_sunny_rounded,
-                        compact: compact,
-                      ),
-                    ),
-                    Positioned(
-                      top: compact ? 48 : 52,
-                      right: 8,
-                      child: _readingPanel(
-                        title: 'GRID',
-                        value: 'Available',
-                        color: const Color(0xFF168F86),
-                        icon: Icons.electric_bolt_rounded,
-                        compact: compact,
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 8,
-                      left: 8,
-                      child: _readingPanel(
-                        title: 'BATTERY',
-                        value: '78% • 12.8 V',
-                        color: const Color(0xFF347DB5),
-                        icon: Icons.battery_charging_full_rounded,
-                        compact: compact,
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: _readingPanel(
-                        title: 'HOUSEHOLD',
-                        value: '850 W',
-                        color: navy,
-                        icon: Icons.home_rounded,
-                        compact: compact,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _readingPanel({
-    required String title,
-    required String value,
-    required Color color,
-    required IconData icon,
-    required bool compact,
-  }) {
-    return Container(
-      width: compact ? 126 : 151,
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 9 : 10,
-        vertical: compact ? 7 : 8,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.97),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.95)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: color, size: compact ? 18 : 20),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.blueGrey.shade700,
-                    fontSize: compact ? 8.5 : 9.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.45,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: compact ? 12.5 : 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ENERGY DISTRIBUTION CARD
-
-  Widget _buildDistributionCard({required double height}) {
-    return Container(
-      height: height,
-      padding: const EdgeInsets.fromLTRB(10, 13, 9, 10),
-      decoration: _cardDecoration(radius: 18),
+      padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
+      decoration: _sectionDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(Icons.pie_chart_rounded, color: navy, size: 18),
-              SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Energy Distribution',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: navy,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
+          const Text(
+            'LOCAL WEATHER',
+            style: TextStyle(
+              color: charcoal,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
           ),
-          const Spacer(),
+          const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(
-                flex: 5,
-                child: Center(
-                  child: SizedBox(
-                    width: 88,
-                    height: 88,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        CustomPaint(
-                          size: const Size(88, 88),
-                          painter: _DistributionChartPainter(),
-                        ),
-                        const Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '68%',
-                              style: TextStyle(
-                                color: navy,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              'Solar',
-                              style: TextStyle(color: navy, fontSize: 10),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+              Icon(weatherIcon, color: weatherColor, size: 20),
+              const SizedBox(width: 6),
+              if (_weather != null)
+                Text(
+                  '${_weather!.temperature.round()}°C',
+                  style: const TextStyle(
+                    color: forestGreen,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                )
+              else if (_isLoadingWeather)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: forestGreen,
+                  ),
+                )
+              else
+                const Text(
+                  '--°C',
+                  style: TextStyle(
+                    color: forestGreen,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (_weather != null)
+            Text(
+              _weather!.condition,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: charcoal, fontSize: 11),
+            )
+          else if (_isLoadingWeather)
+            const Text(
+              'Getting weather...',
+              style: TextStyle(color: charcoal, fontSize: 10),
+            )
+          else
+            Text(
+              _weatherError ?? 'Weather unavailable',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: charcoal, fontSize: 10),
+            ),
+          if (_weather == null && !_isLoadingWeather)
+            GestureDetector(
+              onTap: _loadWeather,
+              child: const Padding(
+                padding: EdgeInsets.only(top: 5),
+                child: Text(
+                  'Try again',
+                  style: TextStyle(
+                    color: forestGreen,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              const SizedBox(width: 5),
-              const Expanded(
-                flex: 4,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _CompactLegendItem(
-                      color: Colors.orange,
-                      title: 'Solar',
-                      value: '68%',
-                    ),
-                    SizedBox(height: 12),
-                    _CompactLegendItem(
-                      color: teal,
-                      title: 'Battery',
-                      value: '18%',
-                    ),
-                    SizedBox(height: 12),
-                    _CompactLegendItem(
-                      color: Colors.blue,
-                      title: 'Grid',
-                      value: '14%',
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
+            ),
         ],
       ),
     );
   }
 
-  // ACTIVE SCENARIO CARD
+  // LIVE ENERGY OVERVIEW
 
-  Widget _buildScenarioCard(dynamic activeScenario, {required double height}) {
+  Widget _buildEnergyOverview() {
+    final readings = _latestReadings;
+
+    final solar = readings?.solarPower;
+    final batteryVoltage = readings?.batteryVoltage;
+    final consumption = readings?.householdConsumption;
+    final gridAvailable = readings?.gridAvailable;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeading('Energy Overview'),
+        const SizedBox(height: 5),
+        const Text(
+          'Live energy readings',
+          style: TextStyle(color: charcoal, fontSize: 12),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          decoration: _sectionDecoration(),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _energyReading(
+                      title: 'Solar Production',
+                      value: solar == null ? '--' : solar.round().toString(),
+                      unit: 'W',
+                      detail: 'Power generated',
+                      accent: gold,
+                    ),
+                  ),
+                  Container(width: 1, height: 83, color: borderColor),
+                  Expanded(
+                    child: _energyReading(
+                      title: 'Battery Voltage',
+                      value: batteryVoltage == null
+                          ? '--'
+                          : batteryVoltage.toStringAsFixed(1),
+                      unit: 'V',
+                      detail: 'Battery specifications pending',
+                      accent: forestGreen,
+                    ),
+                  ),
+                ],
+              ),
+              Container(height: 1, color: borderColor),
+              Row(
+                children: [
+                  Expanded(
+                    child: _energyReading(
+                      title: 'Grid Status',
+                      value: gridAvailable == null
+                          ? '--'
+                          : gridAvailable
+                          ? 'Available'
+                          : 'Unavailable',
+                      unit: '',
+                      detail: 'Public electricity',
+                      accent: gridAvailable == false ? gold : forestGreen,
+                    ),
+                  ),
+                  Container(width: 1, height: 83, color: borderColor),
+                  Expanded(
+                    child: _energyReading(
+                      title: 'Home Consumption',
+                      value: consumption == null
+                          ? '--'
+                          : consumption.round().toString(),
+                      unit: 'W',
+                      detail: 'Household power',
+                      accent: charcoal,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 9),
+        Text(
+          readings == null
+              ? 'Waiting for energy readings from Supabase'
+              : 'Latest reading: ${readings.recordedAt.toLocal()}',
+          style: const TextStyle(color: charcoal, fontSize: 10),
+        ),
+      ],
+    );
+  }
+
+  Widget _energyReading({
+    required String title,
+    required String value,
+    required String unit,
+    required String detail,
+    required Color accent,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: charcoal,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 9),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: RichText(
+              text: TextSpan(
+                children: [
+                  TextSpan(
+                    text: value,
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 23,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (unit.isNotEmpty)
+                    TextSpan(
+                      text: ' $unit',
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            detail,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: charcoal, fontSize: 10),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ENERGY DISTRIBUTION
+  // This section remains illustrative until historical
+  // source-energy measurements are implemented.
+
+  Widget _buildDistribution() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeading('Energy Distribution'),
+        const SizedBox(height: 5),
+        const Text(
+          'Illustrative share of energy sources',
+          style: TextStyle(color: charcoal, fontSize: 12),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: _sectionDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(5),
+                child: const Row(
+                  children: [
+                    Expanded(
+                      flex: 68,
+                      child: SizedBox(
+                        height: 10,
+                        child: ColoredBox(color: gold),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 18,
+                      child: SizedBox(
+                        height: 10,
+                        child: ColoredBox(color: forestGreen),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 14,
+                      child: SizedBox(
+                        height: 10,
+                        child: ColoredBox(color: charcoal),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 17),
+              const Row(
+                children: [
+                  Expanded(
+                    child: _DistributionSource(
+                      color: gold,
+                      title: 'Solar',
+                      value: '68%',
+                    ),
+                  ),
+                  Expanded(
+                    child: _DistributionSource(
+                      color: forestGreen,
+                      title: 'Battery',
+                      value: '18%',
+                    ),
+                  ),
+                  Expanded(
+                    child: _DistributionSource(
+                      color: charcoal,
+                      title: 'Grid',
+                      value: '14%',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ACTIVE SCENARIO
+
+  Widget _buildScenario(dynamic activeScenario) {
     final hasScenario = activeScenario != null;
 
     final scenarioName = hasScenario
         ? activeScenario.name.toString()
         : 'Not selected';
 
-    return Container(
-      height: height,
-      padding: const EdgeInsets.fromLTRB(11, 13, 10, 10),
-      decoration: _cardDecoration(radius: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeading('Energy Management'),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: forestGreen,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
             children: [
-              const Expanded(
-                child: Text(
-                  'Active Scenario',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: navy,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'ACTIVE SCENARIO',
+                      style: TextStyle(
+                        color: Color(0xFFD5DCCF),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      scenarioName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      hasScenario
+                          ? 'Your selected energy management scenario'
+                          : 'Choose a scenario for your home',
+                      style: const TextStyle(
+                        color: Color(0xFFE0E8DF),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              if (hasScenario)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD5F5E7),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'ACTIVE',
-                    style: TextStyle(
-                      color: Color(0xFF176A50),
-                      fontSize: 8,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+              const SizedBox(width: 10),
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    _selectedIndex = 2;
+                  });
+                },
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFE5D2A6),
                 ),
+                child: const Text(
+                  'View',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
             ],
           ),
-          const Spacer(),
-          Center(
-            child: Container(
-              width: 58,
-              height: 58,
-              decoration: const BoxDecoration(
-                color: Color(0xFFE2F5F2),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.eco_rounded, color: teal, size: 39),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              scenarioName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: navy,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            hasScenario
-                ? 'Your selected energy management scenario.'
-                : 'Select a scenario to manage your energy.',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFF385A86),
-              fontSize: 10,
-              height: 1.2,
-            ),
-          ),
-          const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              onPressed: () => setState(() => _selectedIndex = 2),
-              style: TextButton.styleFrom(
-                foregroundColor: teal,
-                backgroundColor: const Color(0xFFE4F6F3),
-                padding: const EdgeInsets.symmetric(vertical: 7),
-                minimumSize: const Size(0, 30),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-              child: const Text(
-                'View Scenarios',
-                maxLines: 1,
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -885,126 +987,154 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildSystemStatus(int running, int total) {
     final progress = total == 0 ? 0.0 : running / total;
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeading('System Status'),
+        const SizedBox(height: 5),
+        const Text(
+          'Overview of your home appliances',
+          style: TextStyle(color: charcoal, fontSize: 12),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: _sectionDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.home_rounded, color: navy, size: 23),
-              SizedBox(width: 9),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'RUNNING',
+                          style: TextStyle(
+                            color: charcoal,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '$running',
+                          style: const TextStyle(
+                            color: forestGreen,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Text(
+                          'Appliances switched on',
+                          style: TextStyle(color: charcoal, fontSize: 10),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(width: 1, height: 65, color: borderColor),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'TOTAL APPLIANCES',
+                            style: TextStyle(
+                              color: charcoal,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '$total',
+                            style: const TextStyle(
+                              color: charcoal,
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const Text(
+                            'Added to your system',
+                            style: TextStyle(color: charcoal, fontSize: 10),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(color: borderColor, height: 1),
+              const SizedBox(height: 15),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Appliance activity',
+                    style: TextStyle(
+                      color: forestGreen,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    total == 0 ? '0%' : '${(progress * 100).round()}%',
+                    style: const TextStyle(
+                      color: forestGreen,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: LinearProgressIndicator(
+                  value: progress.clamp(0.0, 1.0),
+                  minHeight: 8,
+                  backgroundColor: softGreen,
+                  color: forestGreen,
+                ),
+              ),
+              const SizedBox(height: 9),
               Text(
-                'System Status',
-                style: TextStyle(
-                  color: navy,
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                ),
+                total == 0
+                    ? 'No appliances added yet'
+                    : '$running out of $total appliances are running',
+                style: const TextStyle(color: charcoal, fontSize: 11),
               ),
             ],
           ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Active Appliances',
-                      style: TextStyle(color: Colors.blueGrey, fontSize: 12),
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      '$running / $total',
-                      style: const TextStyle(
-                        color: navy,
-                        fontSize: 27,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: LinearProgressIndicator(
-                        value: progress.clamp(0.0, 1.0),
-                        minHeight: 8,
-                        backgroundColor: const Color(0xFFE5EAF0),
-                        color: teal,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '$running appliances running',
-                      style: const TextStyle(
-                        color: Colors.blueGrey,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 15),
-              Container(width: 1, height: 85, color: const Color(0xFFE5EAF0)),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Registered Appliances',
-                      style: TextStyle(color: Colors.blueGrey, fontSize: 12),
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      '$total',
-                      style: const TextStyle(
-                        color: navy,
-                        fontSize: 27,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Total appliances added',
-                      style: TextStyle(color: Colors.blueGrey, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   // RECENT UPDATES
 
   Widget _buildRecentUpdates() {
+    final unread = _notificationStore.unreadCount;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Expanded(
-              child: Text(
-                'Recent Updates',
-                style: TextStyle(
-                  color: navy,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
+            Expanded(child: _sectionHeading('Recent Updates')),
             TextButton(
               onPressed: _openNotifications,
+              style: TextButton.styleFrom(foregroundColor: forestGreen),
               child: const Text(
                 'See All',
-                style: TextStyle(color: teal, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
           ],
@@ -1013,15 +1143,65 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(16),
-          decoration: _cardDecoration(),
-          child: const Row(
+          decoration: BoxDecoration(
+            color: forestGreen,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(Icons.notifications_active_outlined, color: teal, size: 26),
-              SizedBox(width: 12),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  unread > 0
+                      ? Icons.notifications_active_outlined
+                      : Icons.notifications_none_rounded,
+                  color: const Color(0xFFE5D2A6),
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 13),
               Expanded(
-                child: Text(
-                  'Your system updates and alerts will appear here.',
-                  style: TextStyle(color: Colors.blueGrey, fontSize: 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      unread == 0
+                          ? 'All caught up'
+                          : 'You have $unread unread update${unread == 1 ? '' : 's'}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      unread == 0
+                          ? 'Your system updates and alerts will appear here.'
+                          : 'Check your notifications to see what needs your attention.',
+                      style: const TextStyle(
+                        color: Color(0xFFE0E8DF),
+                        fontSize: 11,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: _openNotifications,
+                tooltip: 'Open notifications',
+                icon: const Icon(
+                  Icons.arrow_forward_rounded,
+                  color: Color(0xFFE5D2A6),
+                  size: 21,
                 ),
               ),
             ],
@@ -1031,32 +1211,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // SHARED CARD STYLE
+  // SECTION HEADING
 
-  BoxDecoration _cardDecoration({double radius = 19}) {
+  Widget _sectionHeading(String title) {
+    return Text(
+      title,
+      style: const TextStyle(
+        color: forestGreen,
+        fontSize: 19,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.4,
+      ),
+    );
+  }
+
+  // COMMON SECTION DECORATION
+
+  BoxDecoration _sectionDecoration() {
     return BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: const Color(0xFFE5EAF0)),
-      boxShadow: [
-        BoxShadow(
-          color: navy.withValues(alpha: 0.035),
-          blurRadius: 12,
-          offset: const Offset(0, 4),
-        ),
-      ],
+      color: cardColor,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: borderColor),
     );
   }
 }
 
-// SMALL LEGEND ROW
+// ENERGY DISTRIBUTION LABEL
 
-class _CompactLegendItem extends StatelessWidget {
+class _DistributionSource extends StatelessWidget {
   final Color color;
   final String title;
   final String value;
 
-  const _CompactLegendItem({
+  const _DistributionSource({
     required this.color,
     required this.title,
     required this.value,
@@ -1071,57 +1258,28 @@ class _CompactLegendItem extends StatelessWidget {
           height: 8,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
-        const SizedBox(width: 5),
+        const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.blueGrey, fontSize: 10),
-          ),
-        ),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Color(0xFF17365D),
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(color: Color(0xFF536057), fontSize: 10),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                value,
+                style: const TextStyle(
+                  color: Color(0xFF183D32),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
           ),
         ),
       ],
     );
-  }
-}
-
-// ENERGY DISTRIBUTION DONUT CHART
-
-class _DistributionChartPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromLTWH(5, 5, size.width - 10, size.height - 10);
-
-    const values = [0.68, 0.18, 0.14];
-    const colors = [Colors.orange, Color(0xFF0D9488), Colors.blue];
-
-    const gap = 0.035;
-    double startAngle = -math.pi / 2;
-
-    for (int i = 0; i < values.length; i++) {
-      final sweep = values[i] * 2 * math.pi - gap;
-
-      final paint = Paint()
-        ..color = colors[i]
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 14
-        ..strokeCap = StrokeCap.butt;
-
-      canvas.drawArc(rect, startAngle, sweep, false, paint);
-      startAngle += values[i] * 2 * math.pi;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DistributionChartPainter oldDelegate) {
-    return false;
   }
 }

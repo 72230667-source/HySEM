@@ -12,10 +12,14 @@ class AppliancesScreen extends StatefulWidget {
 }
 
 class _AppliancesScreenState extends State<AppliancesScreen> {
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color background = Color(0xFFF7F9FC);
-  static const Color borderColor = Color(0xFFE5EAF0);
+  static const Color forestGreen = Color(0xFF183D32);
+  static const Color gold = Color(0xFFB89A58);
+  static const Color cream = Color(0xFFF2EBDD);
+  static const Color charcoal = Color(0xFF536057);
+  static const Color cardColor = Color(0xFFFAF8F1);
+  static const Color borderColor = Color(0xFFE5DDCA);
+  static const Color softGreen = Color(0xFFE7EEE7);
+  static const Color softGold = Color(0xFFF2EBD9);
 
   final ApplianceStore _store = ApplianceStore.instance;
 
@@ -46,18 +50,18 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
     final total = _store.totalCount;
 
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: cream,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 30),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHeader(),
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
 
               _buildOverview(running, total),
-              const SizedBox(height: 26),
+              const SizedBox(height: 28),
 
               _buildSectionTitle(
                 'Energy Recommendations',
@@ -65,15 +69,15 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
               ),
               const SizedBox(height: 12),
               _buildRecommendation(),
-              const SizedBox(height: 26),
+              const SizedBox(height: 28),
 
               _buildSectionTitle(
                 'Priority Groups',
-                'Tap a group to view its appliances',
+                'Organize appliances by their importance',
               ),
               const SizedBox(height: 12),
               _buildPriorityGroups(),
-              const SizedBox(height: 26),
+              const SizedBox(height: 28),
 
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -81,22 +85,32 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
                   const Text(
                     'Appliance List',
                     style: TextStyle(
-                      color: navy,
-                      fontSize: 21,
+                      color: forestGreen,
+                      fontSize: 20,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   TextButton.icon(
-                    onPressed: _addAppliance,
-                    icon: const Icon(Icons.add, size: 20),
-                    label: const Text('Add'),
-                    style: TextButton.styleFrom(foregroundColor: teal),
+                    onPressed: _store.isLoading ? null : _addAppliance,
+                    icon: const Icon(Icons.add, size: 19),
+                    label: const Text(
+                      'Add Appliance',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    style: TextButton.styleFrom(foregroundColor: forestGreen),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
-              if (_appliances.isEmpty)
+              if (_store.isLoading && _appliances.isEmpty)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(25),
+                    child: CircularProgressIndicator(color: forestGreen),
+                  ),
+                )
+              else if (_appliances.isEmpty)
                 _buildEmptyState()
               else
                 ..._appliances.reversed.map(
@@ -118,15 +132,15 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
         Text(
           'Appliances',
           style: TextStyle(
-            color: navy,
-            fontSize: 25,
+            color: forestGreen,
+            fontSize: 26,
             fontWeight: FontWeight.bold,
           ),
         ),
-        SizedBox(height: 5),
+        SizedBox(height: 6),
         Text(
           'Manage your household appliances',
-          style: TextStyle(color: Colors.blueGrey, fontSize: 14),
+          style: TextStyle(color: charcoal, fontSize: 14),
         ),
       ],
     );
@@ -136,19 +150,19 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
   Widget _buildOverview(int running, int total) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(17),
         border: Border.all(color: borderColor),
       ),
       child: Row(
         children: [
-          _overviewItem('Total', '$total', navy),
+          _overviewItem('Total', '$total', forestGreen),
           _verticalDivider(),
-          _overviewItem('Running', '$running', teal),
+          _overviewItem('Running', '$running', forestGreen),
           _verticalDivider(),
-          _overviewItem('Off', '${total - running}', Colors.orange),
+          _overviewItem('Off', '${total - running}', gold),
         ],
       ),
     );
@@ -162,15 +176,12 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
             value,
             style: TextStyle(
               color: color,
-              fontSize: 25,
+              fontSize: 27,
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 5),
-          Text(
-            title,
-            style: const TextStyle(color: Colors.blueGrey, fontSize: 13),
-          ),
+          Text(title, style: const TextStyle(color: charcoal, fontSize: 13)),
         ],
       ),
     );
@@ -189,16 +200,13 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
         Text(
           title,
           style: const TextStyle(
-            color: navy,
-            fontSize: 21,
+            color: forestGreen,
+            fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
         ),
         const SizedBox(height: 5),
-        Text(
-          subtitle,
-          style: const TextStyle(color: Colors.blueGrey, fontSize: 13),
-        ),
+        Text(subtitle, style: const TextStyle(color: charcoal, fontSize: 13)),
       ],
     );
   }
@@ -208,53 +216,82 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
   Widget _buildRecommendation() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor),
       ),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.lightbulb_outline, color: teal, size: 23),
-              SizedBox(width: 9),
-              Expanded(
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: softGold,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.lightbulb_outline,
+                  color: forestGreen,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 11),
+              const Expanded(
                 child: Text(
                   'Smart Energy Suggestions',
                   style: TextStyle(
-                    color: navy,
+                    color: forestGreen,
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
-              Text(
-                'COMING LATER',
-                style: TextStyle(
-                  color: Colors.blueGrey,
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: softGreen,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'COMING LATER',
+                  style: TextStyle(
+                    color: forestGreen,
+                    fontSize: 9,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
           ),
-          SizedBox(height: 11),
-          Text(
-            'HySEM will provide suggestions based on solar production, '
-            'battery level, grid availability, and appliance priorities.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 13, height: 1.5),
+          const SizedBox(height: 14),
+          const Text(
+            'HySEM will suggest the best time to use appliances '
+            'based on solar production, battery level, grid '
+            'availability, and appliance priorities.',
+            style: TextStyle(color: charcoal, fontSize: 13, height: 1.6),
           ),
-          SizedBox(height: 10),
-          Text(
-            'Live energy recommendations are not connected yet.',
-            style: TextStyle(
-              color: navy,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
+          const SizedBox(height: 12),
+          Container(height: 1, color: borderColor),
+          const SizedBox(height: 10),
+          const Row(
+            children: [
+              Icon(Icons.info_outline, size: 16, color: gold),
+              SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Live recommendations are not connected yet.',
+                  style: TextStyle(
+                    color: charcoal,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -268,22 +305,22 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
       children: [
         _priorityGroup(
           'Critical',
-          'Essential appliances',
-          Colors.red,
+          'Essential household appliances',
+          forestGreen,
           AppliancePriority.critical,
         ),
         const SizedBox(height: 10),
         _priorityGroup(
           'Medium',
-          'Normal household appliances',
-          Colors.orange,
+          'Regular household appliances',
+          gold,
           AppliancePriority.medium,
         ),
         const SizedBox(height: 10),
         _priorityGroup(
           'Low',
           'Flexible appliances',
-          teal,
+          charcoal,
           AppliancePriority.low,
         ),
       ],
@@ -304,14 +341,14 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(15),
         border: Border.all(color: borderColor),
       ),
       child: Column(
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(15),
             onTap: () {
               setState(() {
                 if (isExpanded) {
@@ -322,12 +359,12 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
               });
             },
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
               child: Row(
                 children: [
                   Container(
                     height: 38,
-                    width: 5,
+                    width: 4,
                     decoration: BoxDecoration(
                       color: color,
                       borderRadius: BorderRadius.circular(5),
@@ -341,18 +378,15 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
                         Text(
                           title,
                           style: const TextStyle(
-                            color: navy,
+                            color: forestGreen,
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           subtitle,
-                          style: const TextStyle(
-                            color: Colors.blueGrey,
-                            fontSize: 12,
-                          ),
+                          style: const TextStyle(color: charcoal, fontSize: 12),
                         ),
                       ],
                     ),
@@ -362,35 +396,35 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
                     style: TextStyle(
                       color: color,
                       fontWeight: FontWeight.bold,
-                      fontSize: 15,
+                      fontSize: 16,
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 9),
                   Icon(
                     isExpanded
                         ? Icons.keyboard_arrow_up
                         : Icons.keyboard_arrow_down,
-                    color: Colors.blueGrey,
+                    color: charcoal,
                   ),
                 ],
               ),
             ),
           ),
           if (isExpanded) ...[
-            const Divider(height: 1),
+            Divider(height: 1, color: borderColor),
             if (groupAppliances.isEmpty)
               const Padding(
-                padding: EdgeInsets.all(15),
+                padding: EdgeInsets.all(16),
                 child: Text(
                   'No appliances in this group.',
-                  style: TextStyle(color: Colors.blueGrey, fontSize: 13),
+                  style: TextStyle(color: charcoal, fontSize: 13),
                 ),
               )
             else
               ...groupAppliances.map(
                 (appliance) => Padding(
                   key: ValueKey('group-${appliance.id}'),
-                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                  padding: const EdgeInsets.fromLTRB(15, 11, 15, 11),
                   child: _groupApplianceItem(appliance),
                 ),
               ),
@@ -405,13 +439,11 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
     return Row(
       children: [
-        Icon(_applianceIcon(appliance.name), color: teal, size: 21),
-        const SizedBox(width: 10),
         Expanded(
           child: Text(
             appliance.name,
             style: const TextStyle(
-              color: navy,
+              color: forestGreen,
               fontWeight: FontWeight.w600,
               fontSize: 13,
             ),
@@ -420,9 +452,9 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
         Text(
           isOn ? 'ON' : 'OFF',
           style: TextStyle(
-            color: isOn ? teal : Colors.orange,
-            fontWeight: FontWeight.w600,
-            fontSize: 12,
+            color: isOn ? forestGreen : gold,
+            fontWeight: FontWeight.bold,
+            fontSize: 11,
           ),
         ),
       ],
@@ -437,10 +469,10 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
     return Container(
       key: ValueKey('appliance-${appliance.id}'),
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor),
       ),
       child: Column(
@@ -449,20 +481,19 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                height: 46,
-                width: 46,
+                height: 48,
+                width: 48,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEAF5F4),
-                  borderRadius: BorderRadius.circular(12),
+                  color: softGreen,
+                  borderRadius: BorderRadius.circular(13),
                 ),
                 child: Icon(
                   _applianceIcon(appliance.name),
-                  color: teal,
+                  color: forestGreen,
                   size: 25,
                 ),
               ),
               const SizedBox(width: 12),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,7 +501,7 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
                     Text(
                       appliance.name,
                       style: const TextStyle(
-                        color: navy,
+                        color: forestGreen,
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
                       ),
@@ -478,20 +509,15 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
                     const SizedBox(height: 5),
                     Text(
                       '${appliance.power} W  •  '
-                      '${_priorityName(appliance.priority)}',
-                      style: const TextStyle(
-                        color: Colors.blueGrey,
-                        fontSize: 12,
-                      ),
+                      '${_priorityName(appliance.priority)} Priority',
+                      style: const TextStyle(color: charcoal, fontSize: 12),
                     ),
-                    const SizedBox(height: 7),
+                    const SizedBox(height: 8),
                     _powerClassificationLabel(appliance),
                   ],
                 ),
               ),
-
-              const SizedBox(width: 5),
-
+              const SizedBox(width: 4),
               Column(
                 children: [
                   Row(
@@ -499,13 +525,13 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
                     children: [
                       _actionIconButton(
                         icon: Icons.edit_outlined,
-                        color: navy,
+                        color: forestGreen,
                         tooltip: 'Edit',
                         onPressed: () => _editAppliance(appliance.id),
                       ),
                       _actionIconButton(
                         icon: Icons.delete_outline,
-                        color: Colors.red,
+                        color: gold,
                         tooltip: 'Delete',
                         onPressed: () =>
                             _deleteAppliance(appliance.id, appliance.name),
@@ -514,7 +540,10 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
                   ),
                   Switch(
                     value: isOn,
-                    activeThumbColor: teal,
+                    activeThumbColor: forestGreen,
+                    activeTrackColor: softGreen,
+                    inactiveThumbColor: Colors.white,
+                    inactiveTrackColor: borderColor,
                     onChanged: (_) {
                       _toggleAppliance(appliance.id);
                     },
@@ -523,20 +552,21 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
               ),
             ],
           ),
-
-          const Divider(height: 22),
-
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            child: Divider(height: 1, color: borderColor),
+          ),
           _detailRow('Management mode', _modeName(appliance.mode)),
-          const SizedBox(height: 7),
+          const SizedBox(height: 9),
           _detailRow(
             'Preferred source',
             _sourceName(appliance.preferredSource),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 9),
           _detailRow(
             'Current status',
             isOn ? 'Currently ON' : 'Currently OFF',
-            valueColor: isOn ? teal : Colors.orange,
+            valueColor: isOn ? forestGreen : gold,
           ),
         ],
       ),
@@ -547,42 +577,22 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
     final isHighPower = appliance.isHighPower;
 
     final label = isHighPower ? 'High Power' : 'Normal Power';
-
-    final color = isHighPower ? const Color(0xFFB76A12) : teal;
-
-    final fill = isHighPower
-        ? const Color(0xFFFFF4E5)
-        : const Color(0xFFEAF5F4);
-
-    final outline = isHighPower
-        ? const Color(0xFFE8B86D)
-        : const Color(0xFFB7DFD9);
+    final color = isHighPower ? gold : forestGreen;
+    final fill = isHighPower ? softGold : softGreen;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
         color: fill,
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: outline),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            isHighPower ? Icons.bolt : Icons.check_circle_outline,
-            size: 14,
-            color: color,
-          ),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
       ),
     );
   }
@@ -595,7 +605,7 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
   }) {
     return IconButton(
       onPressed: onPressed,
-      icon: Icon(icon, size: 21),
+      icon: Icon(icon, size: 20),
       color: color,
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
@@ -608,17 +618,14 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: const TextStyle(color: Colors.blueGrey, fontSize: 12),
-        ),
+        Text(label, style: const TextStyle(color: charcoal, fontSize: 12)),
         const SizedBox(width: 10),
         Flexible(
           child: Text(
             value,
             textAlign: TextAlign.end,
             style: TextStyle(
-              color: valueColor ?? navy,
+              color: valueColor ?? forestGreen,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -633,10 +640,10 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
   Widget _buildEmptyState() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor),
       ),
       child: const Column(
@@ -644,21 +651,22 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
           Icon(
             Icons.electrical_services_outlined,
             size: 42,
-            color: Colors.blueGrey,
+            color: forestGreen,
           ),
-          SizedBox(height: 12),
+          SizedBox(height: 14),
           Text(
-            'No appliances added yet.',
+            'No appliances added yet',
             style: TextStyle(
-              color: navy,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
+              color: forestGreen,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
             ),
           ),
-          SizedBox(height: 5),
+          SizedBox(height: 7),
           Text(
-            'Tap Add to register your first appliance.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+            'Add your household appliances to start '
+            'managing their energy usage.',
+            style: TextStyle(color: charcoal, fontSize: 13, height: 1.5),
             textAlign: TextAlign.center,
           ),
         ],
@@ -724,14 +732,24 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
   // TOGGLE APPLIANCE
 
-  void _toggleAppliance(String id) {
-    final success = _store.toggleAppliance(id);
+  Future<void> _toggleAppliance(String id) async {
+    try {
+      final success = await _store.toggleAppliance(id);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    if (!success) {
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This appliance is no longer available.'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This appliance is no longer available.')),
+        SnackBar(content: Text('Could not update appliance: $error')),
       );
     }
   }
@@ -746,11 +764,21 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
     if (!mounted || newAppliance == null) return;
 
-    final added = _store.addAppliance(newAppliance);
+    try {
+      final added = await _store.addAppliance(newAppliance);
 
-    if (!added) {
+      if (!mounted) return;
+
+      if (!added) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This appliance already exists.')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This appliance already exists.')),
+        SnackBar(content: Text('Could not save appliance: $error')),
       );
     }
   }
@@ -771,11 +799,21 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
     if (!mounted || updatedAppliance == null) return;
 
-    final updated = _store.updateAppliance(updatedAppliance);
+    try {
+      final updated = await _store.updateAppliance(updatedAppliance);
 
-    if (!updated) {
+      if (!mounted) return;
+
+      if (!updated) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This appliance could not be updated.')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This appliance could not be updated.')),
+        SnackBar(content: Text('Could not update appliance: $error')),
       );
     }
   }
@@ -787,20 +825,27 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Delete Appliance'),
-          content: Text('Are you sure you want to delete $name?'),
+          backgroundColor: cardColor,
+          title: const Text(
+            'Delete Appliance',
+            style: TextStyle(color: forestGreen),
+          ),
+          content: Text(
+            'Are you sure you want to delete $name?',
+            style: const TextStyle(color: charcoal),
+          ),
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext, false);
               },
-              child: const Text('Cancel'),
+              child: const Text('Cancel', style: TextStyle(color: charcoal)),
             ),
             TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext, true);
               },
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              style: TextButton.styleFrom(foregroundColor: gold),
               child: const Text('Delete'),
             ),
           ],
@@ -810,18 +855,26 @@ class _AppliancesScreenState extends State<AppliancesScreen> {
 
     if (!mounted || confirm != true) return;
 
-    final deleted = _store.deleteAppliance(id);
+    try {
+      final deleted = await _store.deleteAppliance(id);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          deleted
-              ? '$name deleted successfully.'
-              : '$name was already deleted.',
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            deleted
+                ? '$name deleted successfully.'
+                : '$name was already deleted.',
+          ),
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete appliance: $error')),
+      );
+    }
   }
 }

@@ -38,17 +38,11 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Image.asset(
-              'assets/images/hysem_logo.png',
-              width: 320,
-              fit: BoxFit.contain,
-            ),
-          ),
+      body: SizedBox.expand(
+        child: Image.asset(
+          'assets/images/hysem_splash.png',
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
         ),
       ),
     );

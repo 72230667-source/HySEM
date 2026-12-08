@@ -10,9 +10,10 @@ class SignupScreen extends StatefulWidget {
 }
 
 class _SignupScreenState extends State<SignupScreen> {
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color muted = Color(0xFF526780);
+  static const Color forestGreen = Color(0xFF183D32);
+  static const Color cream = Color(0xFFF2EBDD);
+  static const Color charcoal = Color(0xFF536057);
+  static const Color cardColor = Color(0xFFFAF8F1);
 
   final _formKey = GlobalKey<FormState>();
 
@@ -41,21 +42,21 @@ class _SignupScreenState extends State<SignupScreen> {
   }) {
     return InputDecoration(
       labelText: label,
-      prefixIcon: Icon(icon, color: muted),
+      prefixIcon: Icon(icon, color: charcoal),
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: const Color(0xFFF7F9FC),
+      fillColor: cardColor,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFE1E8EF)),
+        borderSide: const BorderSide(color: Color(0xFFE5DDCA)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: teal, width: 1.5),
+        borderSide: const BorderSide(color: forestGreen, width: 1.5),
       ),
     );
   }
@@ -83,10 +84,15 @@ class _SignupScreenState extends State<SignupScreen> {
         barrierDismissible: false,
         builder: (dialogContext) {
           return AlertDialog(
-            title: const Text('Account Created!'),
+            backgroundColor: cardColor,
+            title: const Text(
+              'Account Created!',
+              style: TextStyle(color: forestGreen),
+            ),
             content: const Text(
               'Please check your email and confirm your '
               'account before logging in.',
+              style: TextStyle(color: charcoal),
             ),
             actions: [
               TextButton(
@@ -95,7 +101,10 @@ class _SignupScreenState extends State<SignupScreen> {
                 },
                 child: const Text(
                   'Continue',
-                  style: TextStyle(color: teal, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    color: forestGreen,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
@@ -139,11 +148,11 @@ class _SignupScreenState extends State<SignupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFEDF4F7),
+      backgroundColor: cream,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFEDF4F7),
+        backgroundColor: cream,
         elevation: 0,
-        foregroundColor: navy,
+        foregroundColor: forestGreen,
         title: const Text('Create Account'),
         centerTitle: true,
       ),
@@ -161,20 +170,23 @@ class _SignupScreenState extends State<SignupScreen> {
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
-                    color: navy,
+                    color: forestGreen,
                     letterSpacing: -0.5,
                   ),
                 ),
+
                 const SizedBox(height: 8),
 
                 const Text(
                   'Create your account to start managing '
                   'your home energy intelligently.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 15, height: 1.5, color: muted),
+                  style: TextStyle(fontSize: 15, height: 1.5, color: charcoal),
                 ),
+
                 const SizedBox(height: 30),
 
+                // Full Name
                 TextFormField(
                   controller: _nameController,
                   keyboardType: TextInputType.name,
@@ -190,8 +202,10 @@ class _SignupScreenState extends State<SignupScreen> {
                     return null;
                   },
                 ),
+
                 const SizedBox(height: 16),
 
+                // Email Address
                 TextFormField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -203,16 +217,20 @@ class _SignupScreenState extends State<SignupScreen> {
                     if (value == null || value.trim().isEmpty) {
                       return 'Please enter your email';
                     }
+
                     if (!RegExp(
                       r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
                     ).hasMatch(value.trim())) {
                       return 'Please enter a valid email';
                     }
+
                     return null;
                   },
                 ),
+
                 const SizedBox(height: 16),
 
+                // Password
                 TextFormField(
                   controller: _passwordController,
                   obscureText: _obscurePassword,
@@ -224,7 +242,7 @@ class _SignupScreenState extends State<SignupScreen> {
                         _obscurePassword
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
-                        color: muted,
+                        color: charcoal,
                       ),
                       onPressed: () {
                         setState(() {
@@ -237,14 +255,18 @@ class _SignupScreenState extends State<SignupScreen> {
                     if (value == null || value.isEmpty) {
                       return 'Please enter a password';
                     }
+
                     if (value.length < 8) {
                       return 'Password must be at least 8 characters';
                     }
+
                     return null;
                   },
                 ),
+
                 const SizedBox(height: 16),
 
+                // Confirm Password
                 TextFormField(
                   controller: _confirmPasswordController,
                   obscureText: _obscureConfirmPassword,
@@ -256,7 +278,7 @@ class _SignupScreenState extends State<SignupScreen> {
                         _obscureConfirmPassword
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
-                        color: muted,
+                        color: charcoal,
                       ),
                       onPressed: () {
                         setState(() {
@@ -269,22 +291,29 @@ class _SignupScreenState extends State<SignupScreen> {
                     if (value == null || value.isEmpty) {
                       return 'Please confirm your password';
                     }
+
                     if (value != _passwordController.text) {
                       return 'Passwords do not match';
                     }
+
                     return null;
                   },
                 ),
+
                 const SizedBox(height: 26),
 
+                // Create Account Button
                 SizedBox(
                   height: 52,
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _createAccount,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: navy,
+                      backgroundColor: forestGreen,
                       foregroundColor: Colors.white,
-                      elevation: 2,
+                      disabledBackgroundColor: forestGreen.withValues(
+                        alpha: 0.5,
+                      ),
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -307,14 +336,16 @@ class _SignupScreenState extends State<SignupScreen> {
                           ),
                   ),
                 ),
+
                 const SizedBox(height: 20),
 
+                // Login Navigation
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Text(
                       'Already have an account? ',
-                      style: TextStyle(color: muted),
+                      style: TextStyle(color: charcoal),
                     ),
                     TextButton(
                       onPressed: () {
@@ -328,7 +359,7 @@ class _SignupScreenState extends State<SignupScreen> {
                       child: const Text(
                         'Login',
                         style: TextStyle(
-                          color: teal,
+                          color: forestGreen,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

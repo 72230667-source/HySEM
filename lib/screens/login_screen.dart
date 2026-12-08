@@ -12,9 +12,11 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color muted = Color(0xFF526780);
+  static const Color forestGreen = Color(0xFF183D32);
+  static const Color gold = Color(0xFFB89A58);
+  static const Color cream = Color(0xFFF2EBDD);
+  static const Color charcoal = Color(0xFF536057);
+  static const Color cardColor = Color(0xFFFAF8F1);
 
   final _formKey = GlobalKey<FormState>();
 
@@ -38,21 +40,21 @@ class _LoginScreenState extends State<LoginScreen> {
   }) {
     return InputDecoration(
       labelText: label,
-      prefixIcon: Icon(icon, color: muted),
+      prefixIcon: Icon(icon, color: charcoal),
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: const Color(0xFFF7F9FC),
+      fillColor: cardColor,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFE1E8EF)),
+        borderSide: const BorderSide(color: Color(0xFFE5DDCA)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: teal, width: 1.5),
+        borderSide: const BorderSide(color: forestGreen, width: 1.5),
       ),
     );
   }
@@ -81,7 +83,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(error.message),
+          backgroundColor: Colors.red.shade700,
+        ),
       );
     } catch (error) {
       if (!mounted) return;
@@ -103,11 +108,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFEDF4F7),
+      backgroundColor: cream,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFEDF4F7),
+        backgroundColor: cream,
         elevation: 0,
-        foregroundColor: navy,
+        foregroundColor: forestGreen,
         title: const Text('Login'),
         centerTitle: true,
       ),
@@ -125,18 +130,22 @@ class _LoginScreenState extends State<LoginScreen> {
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
-                    color: navy,
+                    color: forestGreen,
                     letterSpacing: -0.5,
                   ),
                 ),
+
                 const SizedBox(height: 8),
+
                 const Text(
                   'Log in to continue managing your home energy.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 15, height: 1.5, color: muted),
+                  style: TextStyle(fontSize: 15, height: 1.5, color: charcoal),
                 ),
+
                 const SizedBox(height: 30),
 
+                // Email Address
                 TextFormField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -158,8 +167,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     return null;
                   },
                 ),
+
                 const SizedBox(height: 16),
 
+                // Password
                 TextFormField(
                   controller: _passwordController,
                   obscureText: _obscurePassword,
@@ -171,7 +182,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         _obscurePassword
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
-                        color: muted,
+                        color: charcoal,
                       ),
                       onPressed: () {
                         setState(() {
@@ -189,6 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   },
                 ),
 
+                // Forgot Password
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
@@ -198,22 +210,24 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: const Text(
                       'Forgot Password?',
                       style: TextStyle(
-                        color: teal,
+                        color: gold,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ),
+
                 const SizedBox(height: 12),
 
+                // Login Button
                 SizedBox(
                   height: 52,
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _login,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: navy,
+                      backgroundColor: forestGreen,
                       foregroundColor: Colors.white,
-                      elevation: 2,
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -236,14 +250,16 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                   ),
                 ),
+
                 const SizedBox(height: 20),
 
+                // Sign Up Navigation
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Text(
                       "Don't have an account? ",
-                      style: TextStyle(color: muted),
+                      style: TextStyle(color: charcoal),
                     ),
                     TextButton(
                       onPressed: () {
@@ -257,7 +273,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: const Text(
                         'Sign Up',
                         style: TextStyle(
-                          color: teal,
+                          color: forestGreen,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

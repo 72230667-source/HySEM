@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "574847529715",
+    "project_id": "hysem-ce01a",
+    "storage_bucket": "hysem-ce01a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:574847529715:android:b151edc875c11795703d86",
+        "android_client_info": {
+          "package_name": "com.example.hysem"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBhrOemY6hioVwkdEV_qTZGqOdQR1JJLeY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,5 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../models/energy_management_result.dart';
+import '../models/energy_readings.dart';
+import '../models/energy_system_config.dart';
+import '../services/energy_calculator.dart';
+import '../services/appliance_controller.dart';
 
 class NotificationItem {
   final String id;
@@ -28,148 +35,489 @@ class NotificationStore extends ChangeNotifier {
 
   static final NotificationStore instance = NotificationStore._();
 
-  static const String _readKey = 'read_notification_ids';
-  static const String _dismissedKey = 'dismissed_notification_ids';
+  final SupabaseClient _supabase = Supabase.instance.client;
 
-  bool _initialized = false;
+  static const String _gridAlertActiveKey = 'grid_alert_active';
+  static const String _batteryAlertActiveKey = 'battery_alert_active';
+  static const String _batteryWarningActiveKey = 'battery_warning_active';
 
-  final List<NotificationItem> notifications = [
-    NotificationItem(
-      id: 'battery-low',
-      title: 'Battery Level is Low',
-      message:
-          'Your battery level has reached 25%. Consider reducing unnecessary energy consumption.',
-      time: '10 minutes ago',
-      type: 'Battery Alert',
-      icon: Icons.battery_alert,
-      color: Colors.orange,
-    ),
-    NotificationItem(
-      id: 'high-consumption',
-      title: 'High Energy Consumption',
-      message: 'Your household is currently consuming more energy than usual.',
-      time: '30 minutes ago',
-      type: 'Energy Alert',
-      icon: Icons.bolt,
-      color: Colors.redAccent,
-    ),
-    NotificationItem(
-      id: 'grid-available',
-      title: 'Grid Connection Available',
-      message: 'Public grid power is available for your household.',
-      time: '1 hour ago',
-      type: 'System Update',
-      icon: Icons.electrical_services,
-      color: Colors.blue,
-      isRead: true,
-    ),
-    NotificationItem(
-      id: 'energy-recommendation',
-      title: 'Energy Saving Recommendation',
-      message:
-          'Consider using high-power appliances when solar production is sufficient.',
-      time: '2 hours ago',
-      type: 'Recommendation',
-      icon: Icons.lightbulb_outline,
-      color: const Color(0xFF0D9488),
-    ),
-    NotificationItem(
-      id: 'esp32-disconnected',
-      title: 'ESP32 Not Connected',
-      message: 'Your energy monitoring device is currently disconnected.',
-      time: 'Yesterday',
-      type: 'Device Alert',
-      icon: Icons.wifi_off,
-      color: Colors.orange,
-      isRead: true,
-    ),
-  ];
+  final List<NotificationItem> notifications = [];
+
+  String? _initializedUserId;
+  bool _isInitializing = false;
+
+  bool _gridAlertActive = false;
+  bool _batteryAlertActive = false;
+  bool _batteryWarningActive = false;
 
   int get unreadCount =>
       notifications.where((notification) => !notification.isRead).length;
 
-  // LOAD SAVED NOTIFICATION STATUS
+  // LOAD NOTIFICATIONS FOR THE CURRENT USER
+
   Future<void> initialize() async {
-    if (_initialized) return;
+    final user = _supabase.auth.currentUser;
 
-    final preferences = await SharedPreferences.getInstance();
+    if (user == null) return;
+    if (_initializedUserId == user.id) return;
+    if (_isInitializing) return;
 
-    final readIds = preferences.getStringList(_readKey) ?? [];
-    final dismissedIds = preferences.getStringList(_dismissedKey) ?? [];
+    _isInitializing = true;
 
-    for (final notification in notifications) {
-      if (readIds.contains(notification.id)) {
-        notification.isRead = true;
-      }
+    try {
+      final preferences = await SharedPreferences.getInstance();
+
+      _gridAlertActive =
+          preferences.getBool('${_gridAlertActiveKey}_${user.id}') ?? false;
+
+      _batteryAlertActive =
+          preferences.getBool('${_batteryAlertActiveKey}_${user.id}') ?? false;
+
+      _batteryWarningActive =
+          preferences.getBool('${_batteryWarningActiveKey}_${user.id}') ??
+          false;
+
+      final data = await _supabase
+          .from('notifications')
+          .select()
+          .eq('user_id', user.id)
+          .eq('is_dismissed', false)
+          .order('created_at', ascending: false);
+
+      notifications
+        ..clear()
+        ..addAll(data.map((row) => _mapNotification(row)));
+
+      _initializedUserId = user.id;
+
+      notifyListeners();
+    } catch (error) {
+      debugPrint('Could not load notifications: $error');
+    } finally {
+      _isInitializing = false;
+    }
+  }
+
+  // CONVERT DATABASE ROW INTO NOTIFICATION ITEM
+
+  NotificationItem _mapNotification(Map<String, dynamic> data) {
+    final type = data['type'] as String;
+    final title = data['title'] as String;
+
+    final createdAt = DateTime.parse(data['created_at'] as String).toLocal();
+
+    return NotificationItem(
+      id: data['id'].toString(),
+      title: title,
+      message: data['message'] as String,
+      time: _formatTime(createdAt),
+      type: type,
+      icon: _getNotificationIcon(type, title),
+      color: _getNotificationColor(type),
+      isRead: data['is_read'] as bool? ?? false,
+    );
+  }
+
+  String _formatTime(DateTime dateTime) {
+    final difference = DateTime.now().difference(dateTime);
+
+    if (difference.inSeconds < 60) return 'Just now';
+
+    if (difference.inMinutes < 60) {
+      return '${difference.inMinutes} minutes ago';
     }
 
-    notifications.removeWhere(
-      (notification) => dismissedIds.contains(notification.id),
-    );
+    if (difference.inHours < 24) {
+      return '${difference.inHours} hours ago';
+    }
 
-    _initialized = true;
-    notifyListeners();
+    if (difference.inDays < 2) return 'Yesterday';
+
+    return '${dateTime.day}/${dateTime.month}/${dateTime.year}';
   }
 
-  // SAVE READ NOTIFICATIONS
-  Future<void> _saveReadStatus() async {
+  IconData _getNotificationIcon(String type, String title) {
+    if (title.toLowerCase().contains('battery')) {
+      return Icons.battery_alert;
+    }
+
+    if (title.toLowerCase().contains('grid')) {
+      return Icons.electrical_services;
+    }
+
+    if (title.toLowerCase().contains('consumption')) {
+      return Icons.bolt;
+    }
+
+    if (title.toLowerCase().contains('device')) {
+      return Icons.wifi_off;
+    }
+
+    if (type.toLowerCase().contains('recommendation')) {
+      return Icons.lightbulb_outline;
+    }
+
+    return Icons.notifications_outlined;
+  }
+
+  Color _getNotificationColor(String type) {
+    switch (type.toLowerCase()) {
+      case 'battery alert':
+      case 'device alert':
+      case 'energy alert':
+        return Colors.orange;
+
+      case 'energy recommendation':
+      case 'recommendation':
+        return const Color(0xFF0D9488);
+
+      case 'system update':
+        return Colors.blue;
+
+      default:
+        return Colors.grey;
+    }
+  }
+
+  // SAVE NOTIFICATION AND OPTIONALLY SEND PUSH
+
+  Future<void> _addNotification(
+    NotificationItem notification, {
+    bool sendPush = false,
+  }) async {
+    final user = _supabase.auth.currentUser;
+
+    if (user == null) return;
+
+    try {
+      final data = await _supabase
+          .from('notifications')
+          .insert({
+            'user_id': user.id,
+            'title': notification.title,
+            'message': notification.message,
+            'type': notification.type,
+          })
+          .select()
+          .single();
+
+      notifications.insert(0, _mapNotification(data));
+
+      notifyListeners();
+
+      if (sendPush) {
+        await _sendPushNotification(
+          title: notification.title,
+          message: notification.message,
+        );
+      }
+    } catch (error) {
+      debugPrint('Could not save notification: $error');
+    }
+  }
+
+  // SEND FIREBASE PUSH THROUGH SUPABASE EDGE FUNCTION
+
+  Future<void> _sendPushNotification({
+    required String title,
+    required String message,
+  }) async {
+    try {
+      final response = await _supabase.functions.invoke(
+        'send-push-notification',
+        body: {'title': title, 'body': message},
+      );
+
+      debugPrint('Push notification response: ${response.data}');
+    } catch (error) {
+      debugPrint('Could not send push notification: $error');
+    }
+  }
+
+  // GENERATE AUTOMATIC ENERGY NOTIFICATIONS
+
+  Future<void> evaluateEnergyNotifications({
+    required EnergyManagementResult energyResult,
+    required ApplianceControlDecision applianceDecision,
+    required EnergyReadings readings,
+    required EnergySystemConfig config,
+  }) async {
+    await initialize();
+
+    final user = _supabase.auth.currentUser;
+
+    if (user == null || _initializedUserId != user.id) {
+      return;
+    }
+
+    try {
+      final preferences = await SharedPreferences.getInstance();
+
+      final settingsData = await _supabase
+          .from('user_settings')
+          .select(
+            'battery_warning, low_battery_notifications, '
+            'energy_notifications, device_notifications',
+          )
+          .eq('user_id', user.id)
+          .maybeSingle();
+
+      final settings = settingsData ?? <String, dynamic>{};
+
+      final energyNotificationsEnabled =
+          settings['energy_notifications'] as bool? ?? true;
+
+      final lowBatteryNotificationsEnabled =
+          settings['low_battery_notifications'] as bool? ?? true;
+
+      // Default battery warning threshold is 30%.
+      final batteryWarning =
+          (settings['battery_warning'] as num?)?.toDouble() ?? 30.0;
+
+      final gridKey = '${_gridAlertActiveKey}_${user.id}';
+      final batteryKey = '${_batteryAlertActiveKey}_${user.id}';
+      final warningKey = '${_batteryWarningActiveKey}_${user.id}';
+
+      // 1. GRID AVAILABILITY
+
+      final gridUnavailable = config.hasPublicGrid && !readings.gridAvailable;
+
+      if (gridUnavailable && !_gridAlertActive) {
+        _gridAlertActive = true;
+        await preferences.setBool(gridKey, true);
+
+        if (energyNotificationsEnabled) {
+          await _addNotification(
+            NotificationItem(
+              id: '',
+              title: 'Public Grid Unavailable',
+              message:
+                  'The public grid is unavailable. Your household is relying on its alternative energy sources.',
+              time: 'Just now',
+              type: 'Energy Alert',
+              icon: Icons.electrical_services,
+              color: Colors.orange,
+            ),
+            sendPush: true,
+          );
+        }
+      } else if (!gridUnavailable && _gridAlertActive) {
+        _gridAlertActive = false;
+        await preferences.setBool(gridKey, false);
+
+        if (energyNotificationsEnabled) {
+          await _addNotification(
+            NotificationItem(
+              id: '',
+              title: 'Public Grid Restored',
+              message: 'The public electricity grid is available again.',
+              time: 'Just now',
+              type: 'System Update',
+              icon: Icons.electrical_services,
+              color: Colors.blue,
+            ),
+            sendPush: true,
+          );
+        }
+      }
+
+      // 2. BATTERY PERCENTAGE
+
+      final batteryPercentage = EnergyCalculator.calculateBatteryPercentage(
+        currentVoltage: readings.batteryVoltage,
+        config: config,
+      );
+
+      // If battery limits are not configured, percentage is unknown.
+      if (batteryPercentage == null) {
+        _batteryWarningActive = false;
+        _batteryAlertActive = false;
+
+        await preferences.setBool(warningKey, false);
+        await preferences.setBool(batteryKey, false);
+
+        return;
+      }
+
+      // 3. LOW BATTERY WARNING
+
+      final batteryWarningReached = batteryPercentage <= batteryWarning;
+
+      if (batteryWarningReached && !_batteryWarningActive) {
+        _batteryWarningActive = true;
+        await preferences.setBool(warningKey, true);
+
+        if (lowBatteryNotificationsEnabled) {
+          await _addNotification(
+            NotificationItem(
+              id: '',
+              title: 'Low Battery Warning',
+              message:
+                  'Your battery level is ${batteryPercentage.toStringAsFixed(1)}%. Consider reducing household energy consumption.',
+              time: 'Just now',
+              type: 'Battery Alert',
+              icon: Icons.battery_alert,
+              color: Colors.orange,
+            ),
+            sendPush: true,
+          );
+        }
+      } else if (!batteryWarningReached && _batteryWarningActive) {
+        _batteryWarningActive = false;
+        await preferences.setBool(warningKey, false);
+      }
+
+      // 4. BATTERY RESERVE REACHED
+
+      final batteryReserveReached =
+          energyResult.prioritizeCriticalAppliances &&
+          batteryPercentage <= await _getBatteryReservePercentage();
+
+      if (batteryReserveReached && !_batteryAlertActive) {
+        _batteryAlertActive = true;
+        await preferences.setBool(batteryKey, true);
+
+        if (lowBatteryNotificationsEnabled) {
+          final applianceNames = applianceDecision.appliancesToTurnOff
+              .map((appliance) => appliance.name)
+              .join(', ');
+
+          final recommendation = applianceNames.isEmpty
+              ? 'Your battery has reached its reserve. Please review your energy consumption.'
+              : 'Your battery has reached its reserve. Consider turning off: $applianceNames.';
+
+          await _addNotification(
+            NotificationItem(
+              id: '',
+              title: 'Battery Reserve Reached',
+              message: recommendation,
+              time: 'Just now',
+              type: 'Energy Recommendation',
+              icon: Icons.battery_alert,
+              color: Colors.orange,
+            ),
+            sendPush: true,
+          );
+        }
+      } else if (!batteryReserveReached && _batteryAlertActive) {
+        _batteryAlertActive = false;
+        await preferences.setBool(batteryKey, false);
+
+        if (lowBatteryNotificationsEnabled) {
+          await _addNotification(
+            NotificationItem(
+              id: '',
+              title: 'Battery Recovered',
+              message:
+                  'Your battery is now above its configured reserve level.',
+              time: 'Just now',
+              type: 'System Update',
+              icon: Icons.battery_charging_full,
+              color: Colors.blue,
+            ),
+            sendPush: true,
+          );
+        }
+      }
+    } catch (error) {
+      debugPrint('Could not evaluate energy notifications: $error');
+    }
+  }
+
+  // READ THE CONFIGURED BATTERY RESERVE
+
+  Future<double> _getBatteryReservePercentage() async {
     final preferences = await SharedPreferences.getInstance();
 
-    final readIds = notifications
-        .where((notification) => notification.isRead)
-        .map((notification) => notification.id)
-        .toList();
-
-    await preferences.setStringList(_readKey, readIds);
+    return preferences.getDouble('battery_reserve') ?? 20.0;
   }
 
-  // SAVE DISMISSED NOTIFICATIONS
-  Future<void> _saveDismissedStatus() async {
-    final preferences = await SharedPreferences.getInstance();
-
-    final dismissedIds = preferences.getStringList(_dismissedKey) ?? [];
-
-    await preferences.setStringList(_dismissedKey, dismissedIds);
-  }
+  // MARK A NOTIFICATION AS READ
 
   Future<void> markAsRead(String id) async {
+    final user = _supabase.auth.currentUser;
+
+    if (user == null) return;
+
     final index = notifications.indexWhere((item) => item.id == id);
 
-    if (index == -1) return;
+    if (index == -1 || notifications[index].isRead) return;
 
-    if (!notifications[index].isRead) {
-      notifications[index].isRead = true;
-      notifyListeners();
-      await _saveReadStatus();
+    notifications[index].isRead = true;
+    notifyListeners();
+
+    try {
+      await _supabase
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('id', id)
+          .eq('user_id', user.id);
+    } catch (error) {
+      debugPrint('Could not update notification status: $error');
     }
   }
 
+  // MARK ALL NOTIFICATIONS AS READ
+
   Future<void> markAllAsRead() async {
+    final user = _supabase.auth.currentUser;
+
+    if (user == null) return;
+
     for (final notification in notifications) {
       notification.isRead = true;
     }
 
     notifyListeners();
-    await _saveReadStatus();
+
+    try {
+      await _supabase
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('user_id', user.id)
+          .eq('is_dismissed', false);
+    } catch (error) {
+      debugPrint('Could not mark all notifications as read: $error');
+    }
   }
 
+  // DISMISS A NOTIFICATION
+
   Future<void> removeNotification(String id) async {
+    final user = _supabase.auth.currentUser;
+
+    if (user == null) return;
+
     final index = notifications.indexWhere((item) => item.id == id);
 
     if (index == -1) return;
 
-    notifications.removeAt(index);
+    final removedItem = notifications.removeAt(index);
+    notifyListeners();
 
-    final preferences = await SharedPreferences.getInstance();
+    try {
+      await _supabase
+          .from('notifications')
+          .update({'is_dismissed': true})
+          .eq('id', id)
+          .eq('user_id', user.id);
+    } catch (error) {
+      notifications.insert(index, removedItem);
+      notifyListeners();
 
-    final dismissedIds = preferences.getStringList(_dismissedKey) ?? [];
-
-    if (!dismissedIds.contains(id)) {
-      dismissedIds.add(id);
+      debugPrint('Could not dismiss notification: $error');
     }
+  }
 
-    await preferences.setStringList(_dismissedKey, dismissedIds);
-    await _saveReadStatus();
+  // CLEAR LOCAL DATA WHEN LOGGING OUT
+
+  void clearForLogout() {
+    notifications.clear();
+
+    _initializedUserId = null;
+    _gridAlertActive = false;
+    _batteryAlertActive = false;
+    _batteryWarningActive = false;
 
     notifyListeners();
   }

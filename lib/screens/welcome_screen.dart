@@ -5,29 +5,30 @@ import 'login_screen.dart';
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color background = Color(0xFFEDF4F7);
-  static const Color muted = Color(0xFF526780);
+  static const Color forestGreen = Color(0xFF183D32);
+  static const Color cream = Color(0xFFF2EBDD);
+  static const Color gold = Color(0xFFB89A58);
+  static const Color charcoal = Color(0xFF536057);
+  static const Color cardColor = Color(0xFFFAF8F1);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: cream,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final screenHeight = constraints.maxHeight;
-            final cardHeight = screenHeight * 0.40;
+            final cardHeight = screenHeight * 0.43;
 
             return Stack(
               children: [
                 // Background
-                const Positioned.fill(child: ColoredBox(color: background)),
+                const Positioned.fill(child: ColoredBox(color: cream)),
 
                 // HySEM branding
                 Positioned(
-                  top: screenHeight * 0.015,
+                  top: screenHeight * 0.035,
                   left: 0,
                   right: 0,
                   child: Column(
@@ -35,129 +36,119 @@ class WelcomeScreen extends StatelessWidget {
                       RichText(
                         text: const TextSpan(
                           style: TextStyle(
-                            fontSize: 37,
+                            fontSize: 38,
                             fontWeight: FontWeight.bold,
                             letterSpacing: -1.5,
                           ),
                           children: [
                             TextSpan(
                               text: 'Hy',
-                              style: TextStyle(color: navy),
+                              style: TextStyle(color: forestGreen),
                             ),
                             TextSpan(
                               text: 'SEM',
-                              style: TextStyle(color: teal),
+                              style: TextStyle(color: gold),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                       const Text(
                         'INTELLIGENT ENERGY. EVERY DAY.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 11,
                           letterSpacing: 1.5,
-                          color: navy,
-                          fontWeight: FontWeight.w700,
+                          color: forestGreen,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                // Centered, vertically enlarged energy illustration
+                // Realistic energy flow illustration
                 Positioned(
-                  top: screenHeight * 0.09,
-                  left: 0,
-                  right: 0,
-                  bottom: cardHeight - 10,
-                  child: ClipRect(
-                    child: Transform.scale(
-                      scaleX: 1.0,
-                      scaleY: 1.25,
-                      child: Image.asset(
-                        'assets/images/hysem_energy_illustration_cropped.png',
-                        fit: BoxFit.contain,
-                        alignment: Alignment.center,
-                      ),
+                  top: screenHeight * 0.22,
+                  left: 12,
+                  right: 12,
+                  bottom: cardHeight + 20,
+                  child: Center(
+                    child: Image.asset(
+                      'assets/images/welcome_energy_flow.png',
+                      fit: BoxFit.contain,
+                      width: double.infinity,
                     ),
                   ),
                 ),
 
-                // Bottom welcome card
+                // Welcome card
                 Positioned(
                   bottom: 0,
                   left: 0,
                   right: 0,
                   height: cardHeight,
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+                    padding: const EdgeInsets.fromLTRB(24, 22, 24, 14),
                     decoration: const BoxDecoration(
-                      color: Colors.white,
+                      color: cardColor,
                       borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(36),
+                        top: Radius.circular(34),
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Color(0x180D365D),
-                          blurRadius: 24,
-                          offset: Offset(0, -6),
+                          color: Color(0x18000000),
+                          blurRadius: 22,
+                          offset: Offset(0, -5),
                         ),
                       ],
                     ),
-
-                    // Welcome card content
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Welcome heading
                         const Text(
                           'Welcome to HySEM',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 25,
                             fontWeight: FontWeight.bold,
-                            color: navy,
+                            color: forestGreen,
                             letterSpacing: -0.5,
                           ),
                         ),
 
                         const SizedBox(height: 10),
 
-                        // Description
                         const Text(
                           'Manage your home energy with ease. '
                           'Monitor solar power, battery levels, and '
                           'electricity consumption in one place.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 14,
                             height: 1.5,
-                            color: muted,
+                            color: charcoal,
                           ),
                         ),
 
                         const Spacer(),
 
-                        // Create Account button
+                        // Create Account
                         SizedBox(
-                          width: double.infinity,
-                          height: 48,
+                          height: 49,
                           child: ElevatedButton(
                             onPressed: () {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (context) => const SignupScreen(),
+                                  builder: (_) => const SignupScreen(),
                                 ),
                               );
                             },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: navy,
+                              backgroundColor: forestGreen,
                               foregroundColor: Colors.white,
-                              elevation: 2,
-                              shadowColor: navy.withValues(alpha: 0.20),
+                              elevation: 0,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -172,25 +163,23 @@ class WelcomeScreen extends StatelessWidget {
                           ),
                         ),
 
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 11),
 
-                        // Login button
+                        // Login
                         SizedBox(
-                          width: double.infinity,
-                          height: 48,
+                          height: 49,
                           child: OutlinedButton(
                             onPressed: () {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (context) => const LoginScreen(),
+                                  builder: (_) => const LoginScreen(),
                                 ),
                               );
-                              // Login navigation will be added later.
                             },
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: navy,
-                              side: const BorderSide(color: navy, width: 1.2),
+                              foregroundColor: forestGreen,
+                              side: const BorderSide(color: gold, width: 1.3),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -207,15 +196,14 @@ class WelcomeScreen extends StatelessWidget {
 
                         const SizedBox(height: 12),
 
-                        // Footer
                         const Text(
                           'HYBRID SMART ENERGY MANAGEMENT',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 9.5,
+                            fontSize: 9,
                             letterSpacing: 1.1,
-                            color: Color(0xFF526780),
-                            fontWeight: FontWeight.w700,
+                            color: charcoal,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],

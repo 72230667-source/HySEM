@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
 class WeatherData {
@@ -21,8 +22,12 @@ class WeatherData {
     if (weatherCode == 3) return 'Overcast';
     if ([45, 48].contains(weatherCode)) return 'Foggy';
     if ([51, 53, 55, 56, 57].contains(weatherCode)) return 'Drizzle';
-    if ([61, 63, 65, 66, 67, 80, 81, 82].contains(weatherCode)) return 'Rainy';
-    if ([71, 73, 75, 77, 85, 86].contains(weatherCode)) return 'Snowy';
+    if ([61, 63, 65, 66, 67, 80, 81, 82].contains(weatherCode)) {
+      return 'Rainy';
+    }
+    if ([71, 73, 75, 77, 85, 86].contains(weatherCode)) {
+      return 'Snowy';
+    }
     if ([95, 96, 99].contains(weatherCode)) return 'Thunderstorm';
     return 'Unknown conditions';
   }
@@ -39,17 +44,47 @@ class WeatherData {
 }
 
 class WeatherService {
+  Future<Position> _getCurrentPosition() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+
+    if (!serviceEnabled) {
+      throw Exception('Please enable your device location.');
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.denied) {
+      throw Exception('Location permission was denied.');
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      throw Exception(
+        'Location permission is permanently denied. '
+        'Please enable it in your browser or device settings.',
+      );
+    }
+
+    return Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: Duration(seconds: 15),
+      ),
+    );
+  }
+
   Future<WeatherData> fetchCurrentWeather() async {
-    // Default testing location: Beirut, Lebanon.
-    const latitude = 33.8938;
-    const longitude = 35.5018;
+    final position = await _getCurrentPosition();
 
     final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
-      'latitude': latitude.toString(),
-      'longitude': longitude.toString(),
+      'latitude': position.latitude.toString(),
+      'longitude': position.longitude.toString(),
       'current':
           'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m',
-      'timezone': 'Asia/Beirut',
+      'timezone': 'auto',
     });
 
     final response = await http.get(uri).timeout(const Duration(seconds: 30));

@@ -13,10 +13,14 @@ class AddApplianceScreen extends StatefulWidget {
 }
 
 class _AddApplianceScreenState extends State<AddApplianceScreen> {
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color background = Color(0xFFF7F9FC);
-  static const Color borderColor = Color(0xFFE5EAF0);
+  static const Color forestGreen = Color(0xFF183D32);
+  static const Color gold = Color(0xFFB89A58);
+  static const Color cream = Color(0xFFF2EBDD);
+  static const Color charcoal = Color(0xFF536057);
+  static const Color cardColor = Color(0xFFFAF8F1);
+  static const Color borderColor = Color(0xFFE5DDCA);
+  static const Color softGreen = Color(0xFFE7EEE7);
+  static const Color softGold = Color(0xFFF2EBD9);
 
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
@@ -28,9 +32,7 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
 
   bool get isEditing => widget.appliance != null;
 
-  int? get _enteredPower {
-    return int.tryParse(_powerController.text.trim());
-  }
+  int? get _enteredPower => int.tryParse(_powerController.text.trim());
 
   @override
   void initState() {
@@ -68,6 +70,8 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     );
   }
 
+  // DUPLICATE CHECK
+
   Future<bool> _confirmDuplicate(String name) async {
     final normalizedName = name.trim().toLowerCase();
 
@@ -87,13 +91,14 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     return await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
+            backgroundColor: cardColor,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
             ),
             title: const Text(
               'Appliance already exists',
               style: TextStyle(
-                color: navy,
+                color: forestGreen,
                 fontWeight: FontWeight.bold,
                 fontSize: 18,
               ),
@@ -101,7 +106,7 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
             content: Text(
               '$message\n\nDo you want to add another one?',
               style: const TextStyle(
-                color: Colors.blueGrey,
+                color: charcoal,
                 height: 1.5,
                 fontSize: 14,
               ),
@@ -109,15 +114,12 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(color: Colors.blueGrey),
-                ),
+                child: const Text('Cancel', style: TextStyle(color: charcoal)),
               ),
               ElevatedButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: navy,
+                  backgroundColor: forestGreen,
                   foregroundColor: Colors.white,
                   elevation: 0,
                 ),
@@ -129,18 +131,15 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
         false;
   }
 
+  // SAVE APPLIANCE
+
   Future<void> _saveAppliance() async {
     if (!_formKey.currentState!.validate()) return;
 
     final name = _nameController.text.trim();
     final confirmed = await _confirmDuplicate(name);
 
-    if (!mounted) return;
-
-    if (!confirmed) {
-      Navigator.pop(context);
-      return;
-    }
+    if (!mounted || !confirmed) return;
 
     final oldAppliance = widget.appliance;
 
@@ -158,6 +157,8 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     Navigator.pop(context, appliance);
   }
 
+  // POWER CLASSIFICATION
+
   Widget _powerClassification() {
     final power = _enteredPower;
 
@@ -174,25 +175,20 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
         : 'This appliance has a power rating below 1,000 W.';
 
     return Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(13),
+      margin: const EdgeInsets.only(top: 11),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isHighPower ? const Color(0xFFFFF4E5) : const Color(0xFFEAF5F4),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(
-          color: isHighPower
-              ? const Color(0xFFE8B86D)
-              : const Color(0xFFB7DFD9),
-        ),
+        color: isHighPower ? softGold : softGreen,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
           Icon(
             isHighPower ? Icons.bolt : Icons.check_circle_outline,
-            color: isHighPower ? Colors.orange.shade800 : teal,
+            color: isHighPower ? gold : forestGreen,
             size: 22,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 11),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -200,16 +196,16 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
                 Text(
                   title,
                   style: TextStyle(
-                    color: isHighPower ? Colors.orange.shade900 : navy,
+                    color: isHighPower ? gold : forestGreen,
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Text(
                   description,
                   style: const TextStyle(
-                    color: Colors.blueGrey,
+                    color: charcoal,
                     fontSize: 12,
                     height: 1.4,
                   ),
@@ -220,7 +216,7 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
           const Text(
             'AUTO',
             style: TextStyle(
-              color: Colors.blueGrey,
+              color: charcoal,
               fontSize: 10,
               fontWeight: FontWeight.bold,
             ),
@@ -230,13 +226,15 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     );
   }
 
+  // MAIN SCREEN
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: cream,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: navy,
+        backgroundColor: cream,
+        foregroundColor: forestGreen,
         elevation: 0,
         title: Text(
           isEditing ? 'Edit Appliance' : 'Add Appliance',
@@ -254,26 +252,22 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
           children: [
             Text(
               isEditing ? 'Update your appliance' : 'Set up your appliance',
               style: const TextStyle(
-                color: navy,
-                fontSize: 22,
+                color: forestGreen,
+                fontSize: 23,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 7),
             const Text(
               'Add a few details to include this appliance in your energy plan.',
-              style: TextStyle(
-                color: Colors.blueGrey,
-                fontSize: 13,
-                height: 1.5,
-              ),
+              style: TextStyle(color: charcoal, fontSize: 13, height: 1.5),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 25),
 
             _sectionTitle('Appliance Name'),
             TextFormField(
@@ -281,7 +275,7 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
               textCapitalization: TextCapitalization.words,
               decoration: _inputDecoration(
                 'e.g. Refrigerator',
-                Icons.electrical_services,
+                Icons.electrical_services_outlined,
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
@@ -293,16 +287,18 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
                 return null;
               },
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+
             const Text(
               'Quick selection',
               style: TextStyle(
-                color: Colors.blueGrey,
+                color: charcoal,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 9),
+
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -315,25 +311,33 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
                     'Air Conditioner',
                     'Other',
                   ].map((name) {
+                    final selected = _nameController.text == name;
+
                     return ActionChip(
                       label: Text(name),
                       onPressed: () {
                         if (name == 'Other') {
-                          setState(() {
-                            _nameController.clear();
-                          });
+                          setState(() => _nameController.clear());
                         } else {
                           _chooseName(name);
                         }
                       },
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: borderColor),
-                      labelStyle: const TextStyle(color: navy, fontSize: 12),
+                      backgroundColor: selected ? softGreen : cardColor,
+                      side: BorderSide(
+                        color: selected ? forestGreen : borderColor,
+                      ),
+                      labelStyle: TextStyle(
+                        color: forestGreen,
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
                     );
                   }).toList(),
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 27),
 
             _sectionTitle('Power Consumption'),
             TextFormField(
@@ -355,35 +359,20 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
 
             _powerClassification(),
 
-            const SizedBox(height: 9),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAF5F4),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.info_outline, color: teal, size: 19),
-                  SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      'HySEM automatically classifies power consumption.',
-                      style: TextStyle(color: navy, fontSize: 12, height: 1.4),
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 12),
+            _infoBox(
+              'HySEM automatically classifies power consumption '
+              'based on the wattage you enter.',
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 27),
 
             _sectionTitle('How important is this appliance?'),
             const Text(
               'Choose its priority in your household.',
-              style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+              style: TextStyle(color: charcoal, fontSize: 12),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 11),
 
             _priorityOption(
               AppliancePriority.critical,
@@ -394,7 +383,7 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
             _priorityOption(
               AppliancePriority.medium,
               'Medium',
-              'Normal household use.',
+              'Normal household appliances.',
               Icons.remove,
             ),
             _priorityOption(
@@ -404,14 +393,14 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
               Icons.keyboard_arrow_down,
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 27),
 
             _sectionTitle('Preferred Energy Source'),
             const Text(
               'Which source should HySEM prefer?',
-              style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+              style: TextStyle(color: charcoal, fontSize: 12),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 11),
 
             _sourceOption(
               EnergySource.any,
@@ -435,19 +424,19 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
               EnergySource.grid,
               'Public Grid',
               'Prefer grid electricity when available.',
-              Icons.electrical_services,
+              Icons.electrical_services_outlined,
             ),
 
-            if (isEditing) ...[const SizedBox(height: 24), _advancedSettings()],
+            if (isEditing) ...[const SizedBox(height: 27), _advancedSettings()],
 
-            const SizedBox(height: 26),
+            const SizedBox(height: 28),
 
             SizedBox(
-              height: 53,
+              height: 54,
               child: ElevatedButton(
                 onPressed: _saveAppliance,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: navy,
+                  backgroundColor: forestGreen,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -463,11 +452,11 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 13),
             const Center(
               child: Text(
                 'You can change these settings later.',
-                style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+                style: TextStyle(color: charcoal, fontSize: 12),
               ),
             ),
           ],
@@ -476,12 +465,14 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     );
   }
 
+  // ADVANCED SETTINGS
+
   Widget _advancedSettings() {
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor),
       ),
       child: Column(
@@ -489,24 +480,25 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
         children: [
           const Row(
             children: [
-              Icon(Icons.tune, color: teal),
+              Icon(Icons.tune, color: forestGreen),
               SizedBox(width: 9),
               Text(
                 'Advanced Settings',
                 style: TextStyle(
-                  color: navy,
+                  color: forestGreen,
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 7),
           const Text(
             'Optional settings for managing this appliance.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+            style: TextStyle(color: charcoal, fontSize: 12),
           ),
-          const SizedBox(height: 17),
+          const SizedBox(height: 18),
+
           _sectionTitle('Management Mode'),
           _modeOption(
             ApplianceMode.manual,
@@ -526,7 +518,8 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
             'Intended for future hardware-based control.',
             Icons.auto_mode,
           ),
-          const SizedBox(height: 8),
+
+          const SizedBox(height: 9),
           _infoBox(
             'Automatic hardware control requires ESP32 integration '
             'and compatible hardware. It is not active yet.',
@@ -536,13 +529,15 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     );
   }
 
+  // FORM HELPERS
+
   Widget _sectionTitle(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Text(
         title,
         style: const TextStyle(
-          color: navy,
+          color: forestGreen,
           fontSize: 15,
           fontWeight: FontWeight.bold,
         ),
@@ -553,11 +548,11 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
   InputDecoration _inputDecoration(String hint, IconData icon) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(color: Colors.blueGrey, fontSize: 13),
-      prefixIcon: Icon(icon, color: teal),
+      hintStyle: const TextStyle(color: charcoal, fontSize: 13),
+      prefixIcon: Icon(icon, color: forestGreen),
       filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+      fillColor: cardColor,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: borderColor),
@@ -568,7 +563,15 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: teal, width: 1.5),
+        borderSide: const BorderSide(color: forestGreen, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.redAccent),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.redAccent),
       ),
     );
   }
@@ -579,10 +582,8 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     String subtitle,
     IconData icon,
   ) {
-    final selected = _priority == value;
-
     return _choiceCard(
-      selected: selected,
+      selected: _priority == value,
       child: RadioGroup<AppliancePriority>(
         groupValue: _priority,
         onChanged: (newValue) {
@@ -592,10 +593,10 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
         },
         child: RadioListTile<AppliancePriority>(
           value: value,
-          activeColor: teal,
+          activeColor: forestGreen,
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           visualDensity: VisualDensity.compact,
-          secondary: Icon(icon, color: teal),
+          secondary: Icon(icon, color: forestGreen),
           title: _choiceTitle(title),
           subtitle: _choiceSubtitle(subtitle),
         ),
@@ -609,10 +610,8 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     String subtitle,
     IconData icon,
   ) {
-    final selected = _source == value;
-
     return _choiceCard(
-      selected: selected,
+      selected: _source == value,
       child: RadioGroup<EnergySource>(
         groupValue: _source,
         onChanged: (newValue) {
@@ -622,10 +621,10 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
         },
         child: RadioListTile<EnergySource>(
           value: value,
-          activeColor: teal,
+          activeColor: forestGreen,
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           visualDensity: VisualDensity.compact,
-          secondary: Icon(icon, color: teal),
+          secondary: Icon(icon, color: forestGreen),
           title: _choiceTitle(title),
           subtitle: _choiceSubtitle(subtitle),
         ),
@@ -639,10 +638,8 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     String subtitle,
     IconData icon,
   ) {
-    final selected = _mode == value;
-
     return _choiceCard(
-      selected: selected,
+      selected: _mode == value,
       child: RadioGroup<ApplianceMode>(
         groupValue: _mode,
         onChanged: (newValue) {
@@ -652,10 +649,10 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
         },
         child: RadioListTile<ApplianceMode>(
           value: value,
-          activeColor: teal,
+          activeColor: forestGreen,
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           visualDensity: VisualDensity.compact,
-          secondary: Icon(icon, color: teal),
+          secondary: Icon(icon, color: forestGreen),
           title: _choiceTitle(title),
           subtitle: _choiceSubtitle(subtitle),
         ),
@@ -665,12 +662,12 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
 
   Widget _choiceCard({required bool selected, required Widget child}) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 9),
       decoration: BoxDecoration(
-        color: selected ? const Color(0xFFF0F8F7) : Colors.white,
+        color: selected ? softGreen : cardColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: selected ? teal : borderColor,
+          color: selected ? forestGreen : borderColor,
           width: selected ? 1.3 : 1,
         ),
       ),
@@ -682,7 +679,7 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
     return Text(
       title,
       style: const TextStyle(
-        color: navy,
+        color: forestGreen,
         fontSize: 14,
         fontWeight: FontWeight.w600,
       ),
@@ -692,30 +689,30 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
   Widget _choiceSubtitle(String subtitle) {
     return Text(
       subtitle,
-      style: const TextStyle(
-        color: Colors.blueGrey,
-        fontSize: 12,
-        height: 1.35,
-      ),
+      style: const TextStyle(color: charcoal, fontSize: 12, height: 1.35),
     );
   }
 
   Widget _infoBox(String message) {
     return Container(
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F5F8),
-        borderRadius: BorderRadius.circular(10),
+        color: softGreen,
+        borderRadius: BorderRadius.circular(11),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline, color: teal, size: 18),
-          const SizedBox(width: 8),
+          const Icon(Icons.info_outline, color: forestGreen, size: 18),
+          const SizedBox(width: 9),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(color: navy, fontSize: 12, height: 1.4),
+              style: const TextStyle(
+                color: forestGreen,
+                fontSize: 12,
+                height: 1.45,
+              ),
             ),
           ),
         ],
@@ -724,21 +721,25 @@ class _AddApplianceScreenState extends State<AddApplianceScreen> {
   }
 }
 
+// APPLIANCE GUIDE
+
 class ApplianceGuideScreen extends StatelessWidget {
   const ApplianceGuideScreen({super.key});
 
-  static const Color navy = Color(0xFF17365D);
-  static const Color teal = Color(0xFF0D9488);
-  static const Color background = Color(0xFFF7F9FC);
-  static const Color borderColor = Color(0xFFE5EAF0);
+  static const Color forestGreen = Color(0xFF183D32);
+  static const Color cream = Color(0xFFF2EBDD);
+  static const Color charcoal = Color(0xFF536057);
+  static const Color cardColor = Color(0xFFFAF8F1);
+  static const Color borderColor = Color(0xFFE5DDCA);
+  static const Color gold = Color(0xFFB89A58);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: cream,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: navy,
+        backgroundColor: cream,
+        foregroundColor: forestGreen,
         elevation: 0,
         title: const Text(
           'Appliance Guide',
@@ -746,21 +747,21 @@ class ApplianceGuideScreen extends StatelessWidget {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 30),
+        padding: const EdgeInsets.fromLTRB(18, 22, 18, 30),
         children: [
           const Text(
             'Adding an appliance',
             style: TextStyle(
-              color: navy,
+              color: forestGreen,
               fontSize: 23,
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 8),
           const Text(
             'Use this guide to understand the information HySEM needs '
             'to manage your household energy.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 13, height: 1.5),
+            style: TextStyle(color: charcoal, fontSize: 13, height: 1.5),
           ),
           const SizedBox(height: 24),
 
@@ -861,22 +862,23 @@ class ApplianceGuideScreen extends StatelessWidget {
                 'require ESP32 integration and compatible electrical hardware.',
           ),
 
-          const SizedBox(height: 12),
-          const Divider(color: borderColor),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          Divider(color: borderColor),
+          const SizedBox(height: 13),
+
           const Text(
             'Before adding your appliance',
             style: TextStyle(
-              color: navy,
-              fontSize: 15,
+              color: forestGreen,
+              fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 8),
           const Text(
             'Make sure the appliance name and wattage are correct. '
             'You can edit its settings later from your appliance list.',
-            style: TextStyle(color: Colors.blueGrey, fontSize: 13, height: 1.5),
+            style: TextStyle(color: charcoal, fontSize: 13, height: 1.5),
           ),
         ],
       ),
@@ -892,23 +894,22 @@ class ApplianceGuideScreen extends StatelessWidget {
     String? note,
   }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 15),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 15),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Text(
                 number,
                 style: const TextStyle(
-                  color: teal,
+                  color: gold,
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
                 ),
@@ -918,7 +919,7 @@ class ApplianceGuideScreen extends StatelessWidget {
                 child: Text(
                   title,
                   style: const TextStyle(
-                    color: navy,
+                    color: forestGreen,
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
@@ -926,41 +927,37 @@ class ApplianceGuideScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 11),
+          const SizedBox(height: 12),
           Text(
             description,
-            style: const TextStyle(
-              color: Colors.blueGrey,
-              fontSize: 13,
-              height: 1.55,
-            ),
+            style: const TextStyle(color: charcoal, fontSize: 13, height: 1.55),
           ),
-          const SizedBox(height: 13),
+          const SizedBox(height: 14),
           Text(
             exampleTitle,
             style: const TextStyle(
-              color: navy,
+              color: forestGreen,
               fontSize: 12,
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 9),
           ...examples.map(
             (example) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: 7),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Padding(
                     padding: EdgeInsets.only(top: 6),
-                    child: Icon(Icons.circle, size: 5, color: teal),
+                    child: Icon(Icons.circle, size: 5, color: gold),
                   ),
                   const SizedBox(width: 9),
                   Expanded(
                     child: Text(
                       example,
                       style: const TextStyle(
-                        color: navy,
+                        color: forestGreen,
                         fontSize: 12,
                         height: 1.45,
                       ),
@@ -971,11 +968,11 @@ class ApplianceGuideScreen extends StatelessWidget {
             ),
           ),
           if (note != null) ...[
-            const SizedBox(height: 9),
+            const SizedBox(height: 8),
             Text(
               note,
               style: const TextStyle(
-                color: Colors.blueGrey,
+                color: charcoal,
                 fontSize: 12,
                 height: 1.5,
                 fontStyle: FontStyle.italic,
