@@ -5,8 +5,11 @@ class EnergySystemConfig {
   final double? batteryMinVoltage;
   final double? batteryMaxVoltage;
 
-  // Confirmed nominal battery voltage.
   final double batteryRatedVoltage;
+
+  // Maximum verified power limits. Null means not yet configured.
+  final double? maxGridCapacityW;
+  final double? maxBatteryDischargePowerW;
 
   final bool hasSolar;
   final bool hasPublicGrid;
@@ -17,6 +20,8 @@ class EnergySystemConfig {
     this.batteryMinVoltage,
     this.batteryMaxVoltage,
     this.batteryRatedVoltage = 12.0,
+    this.maxGridCapacityW,
+    this.maxBatteryDischargePowerW,
     this.hasSolar = true,
     this.hasPublicGrid = true,
   });

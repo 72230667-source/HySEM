@@ -27,6 +27,11 @@ class FirebaseMessagingService {
 
   bool _initialized = false;
 
+  String? _pendingWebToken;
+
+  static const String _webVapidKey =
+      'BMg91t9qJ8Wbdf4OzW1sR9RlRmtISlBuYmPJ-fhONEjcrF7FjY2_Pd27N3rjD4MImeK82VGv53OAYKrZwTLWg6Q';
+
   static const AndroidNotificationChannel _channel = AndroidNotificationChannel(
     'hysem_alerts',
     'HySEM Alerts',
@@ -34,11 +39,70 @@ class FirebaseMessagingService {
     importance: Importance.max,
   );
 
-  // INITIALIZE FIREBASE MESSAGING
-
   Future<void> initialize() async {
-    if (kIsWeb || _initialized) return;
+    if (_initialized) return;
 
+    if (kIsWeb) {
+      await _initializeWeb();
+      return;
+    }
+
+    await _initializeMobile();
+  }
+
+  // WEB NOTIFICATIONS
+  Future<void> _initializeWeb() async {
+    // Listen for login events so the Web token can be saved after login.
+    _supabase.auth.onAuthStateChange.listen((authState) {
+      if (authState.session != null && _pendingWebToken != null) {
+        _saveToken(_pendingWebToken!, platform: 'web');
+      }
+    });
+
+    final settings = await _messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    debugPrint('Web notification permission: ${settings.authorizationStatus}');
+
+    if (settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional) {
+      try {
+        final token = await _messaging.getToken(vapidKey: _webVapidKey);
+
+        if (token != null) {
+          debugPrint('HySEM Web FCM token generated.');
+          await _saveToken(token, platform: 'web');
+        }
+
+        _messaging.onTokenRefresh.listen((token) {
+          _saveToken(token, platform: 'web');
+        });
+      } catch (error) {
+        debugPrint('Could not register Web FCM token: $error');
+      }
+    } else {
+      debugPrint('Web notification permission was not granted.');
+    }
+
+    FirebaseMessaging.onMessage.listen((message) {
+      debugPrint(
+        'Web foreground notification: '
+        '${message.notification?.title}',
+      );
+    });
+
+    FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      debugPrint('Web notification opened: ${message.messageId}');
+    });
+
+    _initialized = true;
+  }
+
+  // ANDROID AND IOS NOTIFICATIONS
+  Future<void> _initializeMobile() async {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
     const initializationSettings = InitializationSettings(
@@ -72,11 +136,7 @@ class FirebaseMessagingService {
 
     debugPrint('Notification permission: ${settings.authorizationStatus}');
 
-    // FOREGROUND MESSAGES
-
     FirebaseMessaging.onMessage.listen(_showForegroundNotification);
-
-    // NOTIFICATION TAP
 
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
       debugPrint('Notification opened: ${message.messageId}');
@@ -88,8 +148,6 @@ class FirebaseMessagingService {
       debugPrint('App opened from notification: ${initialMessage.messageId}');
     }
 
-    // REGISTER DEVICE TOKEN
-
     if (settings.authorizationStatus == AuthorizationStatus.authorized ||
         settings.authorizationStatus == AuthorizationStatus.provisional) {
       final token = await _messaging.getToken();
@@ -99,8 +157,6 @@ class FirebaseMessagingService {
         await _saveToken(token);
       }
 
-      // SAVE UPDATED TOKEN AUTOMATICALLY
-
       _messaging.onTokenRefresh.listen(_saveToken);
     } else {
       debugPrint('Notification permission was not granted.');
@@ -109,36 +165,44 @@ class FirebaseMessagingService {
     _initialized = true;
   }
 
-  // SAVE FCM TOKEN TO SUPABASE
-
-  Future<void> _saveToken(String token) async {
+  // SAVE TOKEN IN SUPABASE
+  Future<void> _saveToken(String token, {String? platform}) async {
     final user = _supabase.auth.currentUser;
 
     if (user == null) {
-      debugPrint('Cannot save FCM token: user is not logged in.');
+      if (platform == 'web') {
+        _pendingWebToken = token;
+        debugPrint('Web FCM token waiting for user login.');
+      } else {
+        debugPrint('Cannot save FCM token: user is not logged in.');
+      }
+
       return;
     }
 
     try {
-      final platform = defaultTargetPlatform == TargetPlatform.iOS
-          ? 'ios'
-          : 'android';
+      final devicePlatform =
+          platform ??
+          (defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android');
 
       await _supabase.from('device_tokens').upsert({
         'user_id': user.id,
         'token': token,
-        'platform': platform,
+        'platform': devicePlatform,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'token');
 
-      debugPrint('FCM token saved to Supabase.');
+      if (platform == 'web' && _pendingWebToken == token) {
+        _pendingWebToken = null;
+      }
+
+      debugPrint('$devicePlatform FCM token saved to Supabase.');
     } catch (error) {
       debugPrint('Could not save FCM token: $error');
     }
   }
 
-  // SHOW FOREGROUND NOTIFICATION
-
+  // SHOW MOBILE FOREGROUND NOTIFICATIONS
   Future<void> _showForegroundNotification(RemoteMessage message) async {
     final notification = message.notification;
 

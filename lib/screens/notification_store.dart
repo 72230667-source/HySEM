@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/energy_management_result.dart';
 import '../models/energy_readings.dart';
 import '../models/energy_system_config.dart';
+import '../models/appliance_recommendation.dart';
 import '../services/energy_calculator.dart';
 import '../services/appliance_controller.dart';
 
@@ -40,6 +41,8 @@ class NotificationStore extends ChangeNotifier {
   static const String _gridAlertActiveKey = 'grid_alert_active';
   static const String _batteryAlertActiveKey = 'battery_alert_active';
   static const String _batteryWarningActiveKey = 'battery_warning_active';
+
+  static const String _applianceRecommendationKey = 'appliance_recommendation';
 
   final List<NotificationItem> notifications = [];
 
@@ -241,6 +244,7 @@ class NotificationStore extends ChangeNotifier {
     required ApplianceControlDecision applianceDecision,
     required EnergyReadings readings,
     required EnergySystemConfig config,
+    double? batteryReservePercentage,
   }) async {
     await initialize();
 
@@ -270,7 +274,6 @@ class NotificationStore extends ChangeNotifier {
       final lowBatteryNotificationsEnabled =
           settings['low_battery_notifications'] as bool? ?? true;
 
-      // Default battery warning threshold is 30%.
       final batteryWarning =
           (settings['battery_warning'] as num?)?.toDouble() ?? 30.0;
 
@@ -328,7 +331,6 @@ class NotificationStore extends ChangeNotifier {
         config: config,
       );
 
-      // If battery limits are not configured, percentage is unknown.
       if (batteryPercentage == null) {
         _batteryWarningActive = false;
         _batteryAlertActive = false;
@@ -369,9 +371,12 @@ class NotificationStore extends ChangeNotifier {
 
       // 4. BATTERY RESERVE REACHED
 
+      final effectiveReserve =
+          batteryReservePercentage ?? await _getBatteryReservePercentage();
+
       final batteryReserveReached =
           energyResult.prioritizeCriticalAppliances &&
-          batteryPercentage <= await _getBatteryReservePercentage();
+          batteryPercentage <= effectiveReserve;
 
       if (batteryReserveReached && !_batteryAlertActive) {
         _batteryAlertActive = true;
@@ -421,6 +426,86 @@ class NotificationStore extends ChangeNotifier {
       }
     } catch (error) {
       debugPrint('Could not evaluate energy notifications: $error');
+    }
+  }
+
+  // GENERATE APPLIANCE RECOMMENDATIONS
+
+  Future<void> evaluateApplianceRecommendations(
+    List<ApplianceRecommendation> recommendations,
+  ) async {
+    await initialize();
+
+    final user = _supabase.auth.currentUser;
+
+    if (user == null || _initializedUserId != user.id) {
+      return;
+    }
+
+    try {
+      final settingsData = await _supabase
+          .from('user_settings')
+          .select('energy_notifications')
+          .eq('user_id', user.id)
+          .maybeSingle();
+
+      final energyNotificationsEnabled =
+          settingsData?['energy_notifications'] as bool? ?? true;
+
+      final preferences = await SharedPreferences.getInstance();
+
+      final keyPrefix = '${_applianceRecommendationKey}_${user.id}_';
+
+      // Remove saved states for appliances no longer recommended.
+      final currentApplianceIds = recommendations
+          .map((item) => item.applianceId)
+          .toSet();
+
+      for (final key in preferences.getKeys()) {
+        if (!key.startsWith(keyPrefix)) continue;
+
+        final applianceId = key.substring(keyPrefix.length);
+
+        if (!currentApplianceIds.contains(applianceId)) {
+          await preferences.remove(key);
+        }
+      }
+
+      if (!energyNotificationsEnabled) {
+        return;
+      }
+
+      // Check each appliance recommendation.
+      for (final recommendation in recommendations) {
+        final key = '$keyPrefix${recommendation.applianceId}';
+
+        final signature =
+            '${recommendation.status.name}|${recommendation.reason}';
+
+        final previousSignature = preferences.getString(key);
+
+        // Do not repeat an unchanged recommendation.
+        if (previousSignature == signature) {
+          continue;
+        }
+
+        await _addNotification(
+          NotificationItem(
+            id: '',
+            title: recommendation.title,
+            message: recommendation.message,
+            time: 'Just now',
+            type: 'Energy Recommendation',
+            icon: Icons.lightbulb_outline,
+            color: const Color(0xFF0D9488),
+          ),
+          sendPush: true,
+        );
+
+        await preferences.setString(key, signature);
+      }
+    } catch (error) {
+      debugPrint('Could not evaluate appliance recommendations: $error');
     }
   }
 

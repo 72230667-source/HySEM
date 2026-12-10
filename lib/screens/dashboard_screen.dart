@@ -10,6 +10,7 @@ import '../services/weather_service.dart';
 import '../services/energy_readings_service.dart';
 import '../services/energy_readings_realtime_service.dart';
 import '../services/energy_management_service.dart';
+import '../services/energy_planning_service.dart';
 
 import 'welcome_screen.dart';
 import 'appliances_screen.dart';
@@ -29,7 +30,6 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  // HySEM natural color palette
   static const Color forestGreen = Color(0xFF183D32);
   static const Color gold = Color(0xFFB89A58);
   static const Color cream = Color(0xFFF2EBDD);
@@ -43,21 +43,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final NotificationStore _notificationStore = NotificationStore.instance;
 
   final WeatherService _weatherService = WeatherService();
-
   final EnergyReadingsService _readingsService = EnergyReadingsService();
-
   final EnergyReadingsRealtimeService _realtimeService =
       EnergyReadingsRealtimeService();
 
   int _selectedIndex = 0;
 
-  WeatherData? _weather;
+  WeatherOverview? _weatherOverview;
   bool _isLoadingWeather = false;
   String? _weatherError;
 
   EnergyReadings? _latestReadings;
+  EnergyPlanRecommendation? _energyPlanRecommendation;
 
   bool _isListeningToReadings = false;
+  bool _isLoadingEnergyPlan = false;
 
   @override
   void initState() {
@@ -72,9 +72,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   void _onStoreChanged() {
-    if (mounted) {
-      setState(() {});
-    }
+    if (!mounted) return;
+    setState(() {});
   }
 
   // WEATHER
@@ -88,15 +87,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
 
     try {
-      final result = await _weatherService.fetchCurrentWeather();
+      final result = await _weatherService.fetchWeatherOverview();
 
       if (!mounted) return;
 
       setState(() {
-        _weather = result;
+        _weatherOverview = result;
         _weatherError = null;
         _isLoadingWeather = false;
       });
+
+      await _refreshEnergyPlan();
     } catch (error) {
       if (!mounted) return;
 
@@ -107,7 +108,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  // LOAD APPLIANCES AND START REALTIME
+  // APPLIANCES AND REALTIME
 
   Future<void> _loadAppliances() async {
     try {
@@ -129,8 +130,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  // SUPABASE REALTIME CONNECTION
-
   Future<EnergySystemConfig> _loadEnergySystemConfig() async {
     final user = Supabase.instance.client.auth.currentUser;
 
@@ -142,7 +141,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         .from('user_settings')
         .select(
           'battery_type, battery_capacity_ah, battery_rated_voltage, '
-          'battery_min_voltage, battery_max_voltage',
+          'battery_min_voltage, battery_max_voltage, max_grid_capacity_w',
         )
         .eq('user_id', user.id)
         .maybeSingle();
@@ -158,6 +157,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       batteryRatedVoltage: readNumber('battery_rated_voltage') ?? 12.0,
       batteryMinVoltage: readNumber('battery_min_voltage'),
       batteryMaxVoltage: readNumber('battery_max_voltage'),
+      maxGridCapacityW: readNumber('max_grid_capacity_w'),
+      maxBatteryDischargePowerW: null,
       hasSolar: true,
       hasPublicGrid: true,
     );
@@ -165,8 +166,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _evaluateEnergyReading(EnergyReadings readings) async {
     try {
-      // Load the latest saved configuration so changes made in Settings
-      // are applied without requiring an app restart.
       final config = await _loadEnergySystemConfig();
 
       await EnergyManagementService.evaluateAndNotify(
@@ -178,6 +177,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
       debugPrintStack(stackTrace: stackTrace);
     }
   }
+
+  // DAILY ENERGY PLAN
+
+  bool get _hasFreshReadings {
+    final readings = _latestReadings;
+
+    if (readings == null) return false;
+
+    final age = DateTime.now().difference(readings.recordedAt);
+
+    return !age.isNegative && age <= const Duration(minutes: 2);
+  }
+
+  Future<void> _refreshEnergyPlan() async {
+    if (!mounted ||
+        _weatherOverview == null ||
+        !_hasFreshReadings ||
+        _isLoadingEnergyPlan) {
+      return;
+    }
+
+    final readings = _latestReadings;
+    if (readings == null) return;
+
+    setState(() {
+      _isLoadingEnergyPlan = true;
+    });
+
+    try {
+      final config = await _loadEnergySystemConfig();
+
+      final goodSolar = EnergyPlanningService.hasGoodSolarForecast(
+        _weatherOverview!.hourly,
+      );
+
+      final poorSolar = EnergyPlanningService.hasPoorSolarForecast(
+        _weatherOverview!.hourly,
+      );
+
+      final recommendation = EnergyPlanningService.recommendScenario(
+        hasGoodSolarForecast: goodSolar,
+        hasPoorSolarForecast: poorSolar,
+        gridAvailable: readings.gridAvailable,
+        appliances: _store.appliances,
+        config: config,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _energyPlanRecommendation = recommendation;
+        _isLoadingEnergyPlan = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Energy planning failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      if (!mounted) return;
+
+      setState(() {
+        _energyPlanRecommendation = null;
+        _isLoadingEnergyPlan = false;
+      });
+    }
+  }
+
+  // REALTIME CONNECTION
 
   Future<void> _startRealtimeListening() async {
     if (_isListeningToReadings) return;
@@ -196,19 +262,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
           if (mounted) {
             setState(() {
               _latestReadings = readings;
+              _energyPlanRecommendation = null;
             });
           }
 
-          // Evaluate readings using the battery configuration saved in Settings.
           unawaited(_evaluateEnergyReading(readings));
+          unawaited(_refreshEnergyPlan());
         },
       );
 
       _isListeningToReadings = true;
 
-      debugPrint('HySEM is listening for energy readings.');
-
-      // Retrieve the latest reading already stored in Supabase.
       final latest = await _readingsService.getLatestReadings();
 
       if (!mounted) return;
@@ -219,6 +283,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         setState(() {
           _latestReadings = latest;
         });
+
+        await _refreshEnergyPlan();
       }
     } catch (error) {
       debugPrint('Realtime connection failed: $error');
@@ -267,8 +333,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ).showSnackBar(SnackBar(content: Text('Logout failed: $error')));
     }
   }
-
-  // OPEN NOTIFICATIONS
 
   void _openNotifications() {
     Navigator.push(
@@ -347,11 +411,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // MAIN DASHBOARD
+  // DASHBOARD
 
   Widget _buildDashboard() {
-    final runningCount = _store.runningCount;
-    final totalCount = _store.totalCount;
     final activeScenario = _scenarioStore.activeScenario;
 
     return SingleChildScrollView(
@@ -362,14 +424,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _buildHeader(),
           const SizedBox(height: 25),
           _buildConnectionAndWeather(),
+          const SizedBox(height: 24),
+
+          // Simplified planning sections
+          _buildHourlySolarForecast(),
+          const SizedBox(height: 16),
+          _buildDailyEnergyOutlook(),
+          const SizedBox(height: 16),
+          _buildScenarioRecommendation(),
           const SizedBox(height: 28),
+
+          // Existing Dashboard sections
           _buildEnergyOverview(),
           const SizedBox(height: 28),
           _buildDistribution(),
           const SizedBox(height: 28),
           _buildScenario(activeScenario),
           const SizedBox(height: 28),
-          _buildSystemStatus(runningCount, totalCount),
+          _buildSystemStatus(_store.runningCount, _store.totalCount),
           const SizedBox(height: 28),
           _buildRecentUpdates(),
         ],
@@ -473,15 +545,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // CONNECTION AND WEATHER
 
   Widget _buildConnectionAndWeather() {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: _buildConnectionStatus()),
-          const SizedBox(width: 12),
-          Expanded(child: _buildWeather()),
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 600) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildConnectionStatus(),
+              const SizedBox(height: 12),
+              _buildWeather(),
+            ],
+          );
+        }
+
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _buildConnectionStatus()),
+              const SizedBox(width: 12),
+              Expanded(child: _buildWeather()),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -508,12 +595,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               Icon(Icons.cloud_done_outlined, color: forestGreen, size: 21),
               SizedBox(width: 7),
-              Text(
-                'Supabase',
-                style: TextStyle(
-                  color: forestGreen,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  'Supabase',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: forestGreen,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -552,28 +643,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // WEATHER
+  // CURRENT WEATHER
 
   Widget _buildWeather() {
-    IconData weatherIcon = Icons.cloud_outlined;
-    Color weatherColor = charcoal;
+    final weather = _weatherOverview?.current;
 
-    if (_weather != null) {
-      final code = _weather!.weatherCode;
+    final weatherIcon = weather == null
+        ? Icons.cloud_outlined
+        : _weatherIconForCode(weather.weatherCode);
 
-      if (code == 0) {
-        weatherIcon = Icons.wb_sunny_outlined;
-        weatherColor = gold;
-      } else if ([1, 2].contains(code)) {
-        weatherIcon = Icons.cloud_queue_outlined;
-      } else if ([3, 45, 48].contains(code)) {
-        weatherIcon = Icons.cloud_outlined;
-      } else if ([95, 96, 99].contains(code)) {
-        weatherIcon = Icons.thunderstorm_outlined;
-      } else {
-        weatherIcon = Icons.water_drop_outlined;
-      }
-    }
+    final weatherColor = weather == null
+        ? charcoal
+        : _weatherColorForCode(weather.weatherCode);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
@@ -595,9 +676,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               Icon(weatherIcon, color: weatherColor, size: 20),
               const SizedBox(width: 6),
-              if (_weather != null)
+              if (weather != null)
                 Text(
-                  '${_weather!.temperature.round()}°C',
+                  '${weather.temperature.round()}°C',
                   style: const TextStyle(
                     color: forestGreen,
                     fontSize: 20,
@@ -625,26 +706,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          if (_weather != null)
+          if (weather != null)
             Text(
-              _weather!.condition,
+              weather.condition,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: charcoal, fontSize: 11),
             )
-          else if (_isLoadingWeather)
-            const Text(
-              'Getting weather...',
-              style: TextStyle(color: charcoal, fontSize: 10),
-            )
           else
             Text(
-              _weatherError ?? 'Weather unavailable',
+              _isLoadingWeather
+                  ? 'Getting weather...'
+                  : _weatherError ?? 'Weather unavailable',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: charcoal, fontSize: 10),
             ),
-          if (_weather == null && !_isLoadingWeather)
+          if (weather == null && !_isLoadingWeather)
             GestureDetector(
               onTap: _loadWeather,
               child: const Padding(
@@ -662,6 +740,364 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
     );
+  }
+
+  // HOURLY SOLAR FORECAST
+
+  Widget _buildHourlySolarForecast() {
+    final hourly = (_weatherOverview?.hourly ?? []).where((hour) {
+      return hour.time.hour >= 6 && hour.time.hour <= 18;
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeading("Today's Solar Forecast"),
+        const SizedBox(height: 5),
+        const Text(
+          'Expected sunlight intensity throughout the day',
+          style: TextStyle(color: charcoal, fontSize: 12),
+        ),
+        const SizedBox(height: 12),
+        if (_isLoadingWeather && hourly.isEmpty)
+          _loadingPanel('Loading hourly forecast...')
+        else if (hourly.isEmpty)
+          _emptyPanel(
+            'Hourly solar forecast is unavailable.',
+            onRetry: _loadWeather,
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              color: forestGreen,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: SizedBox(
+              height: 125,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 15),
+                scrollDirection: Axis.horizontal,
+                itemCount: hourly.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 18),
+                itemBuilder: (context, index) {
+                  return _buildHourlyItem(hourly[index]);
+                },
+              ),
+            ),
+          ),
+        const SizedBox(height: 7),
+        const Text(
+          'W/m² measures sunlight intensity, not electricity produced by your panels.',
+          style: TextStyle(color: charcoal, fontSize: 10, height: 1.4),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHourlyItem(HourlyWeatherForecast hour) {
+    final radiation = hour.shortwaveRadiation;
+    final outlook = _solarLevel(radiation);
+
+    final iconColor = hour.weatherCode == 0
+        ? const Color(0xFFFFD166)
+        : ([
+                51,
+                53,
+                55,
+                56,
+                57,
+                61,
+                63,
+                65,
+                66,
+                67,
+                80,
+                81,
+                82,
+                95,
+                96,
+                99,
+              ].contains(hour.weatherCode)
+              ? const Color(0xFFB8D5E8)
+              : const Color(0xFFE0E8DF));
+
+    return SizedBox(
+      width: 78,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            _formatHour(hour.time),
+            style: const TextStyle(
+              color: Color(0xFFE0E8DF),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+
+          Icon(
+            _weatherIconForCode(hour.weatherCode),
+            color: iconColor,
+            size: 27,
+          ),
+
+          Text(
+            '${hour.temperature.round()}°',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+
+          Text(
+            radiation == null ? '-- W/m²' : '${radiation.round()} W/m²',
+            style: const TextStyle(
+              color: Color(0xFFE5D2A6),
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+
+          Text(
+            outlook,
+            style: const TextStyle(color: Color(0xFFE0E8DF), fontSize: 10),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _solarLevel(double? radiation) {
+    if (radiation == null) return 'Unknown';
+    if (radiation >= 500) return 'High';
+    if (radiation >= 200) return 'Moderate';
+    return 'Low';
+  }
+
+  String _formatHour(DateTime time) {
+    final hour = time.hour;
+    final suffix = hour >= 12 ? 'PM' : 'AM';
+    final displayHour = hour % 12 == 0 ? 12 : hour % 12;
+
+    return '$displayHour $suffix';
+  }
+
+  // DAILY ENERGY OUTLOOK
+
+  Widget _buildDailyEnergyOutlook() {
+    final hourly = _weatherOverview?.hourly ?? [];
+
+    final daytime = hourly.where((hour) {
+      return hour.time.hour >= 6 &&
+          hour.time.hour <= 18 &&
+          hour.shortwaveRadiation != null;
+    }).toList();
+
+    String summary;
+
+    if (daytime.isEmpty) {
+      summary = "Today's solar outlook is currently unavailable.";
+    } else {
+      final high = daytime
+          .where((hour) => hour.shortwaveRadiation! >= 500)
+          .length;
+
+      final moderate = daytime
+          .where(
+            (hour) =>
+                hour.shortwaveRadiation! >= 200 &&
+                hour.shortwaveRadiation! < 500,
+          )
+          .length;
+
+      final low = daytime
+          .where((hour) => hour.shortwaveRadiation! < 200)
+          .length;
+
+      if (high >= 3) {
+        summary = 'Good sunlight is expected during several hours today.';
+      } else if (high + moderate > low) {
+        summary = 'Moderate sunlight is expected during the day.';
+      } else {
+        summary = 'Limited sunlight is expected during the day.';
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeading("Today's Energy Outlook"),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: _sectionDecoration(),
+          child: Text(
+            summary,
+            style: const TextStyle(
+              color: forestGreen,
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // SCENARIO RECOMMENDATION
+
+  Widget _buildScenarioRecommendation() {
+    final recommendation = _energyPlanRecommendation;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeading('Which Scenario Should I Use Today?'),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: _sectionDecoration(),
+          child: !_hasFreshReadings
+              ? _recommendationMessage(
+                  'Waiting for fresh energy readings to recommend a scenario.',
+                )
+              : _isLoadingEnergyPlan
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(8),
+                    child: CircularProgressIndicator(
+                      color: forestGreen,
+                      strokeWidth: 2,
+                    ),
+                  ),
+                )
+              : recommendation == null
+              ? _recommendationMessage(
+                  'A scenario recommendation is currently unavailable.',
+                  action: TextButton(
+                    onPressed: _refreshEnergyPlan,
+                    child: const Text('Try again'),
+                  ),
+                )
+              : _buildRecommendationContent(recommendation),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRecommendationContent(EnergyPlanRecommendation recommendation) {
+    final scenario = recommendation.recommendedScenario;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          recommendation.title,
+          style: const TextStyle(
+            color: forestGreen,
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          recommendation.reason,
+          style: const TextStyle(color: charcoal, fontSize: 12, height: 1.4),
+        ),
+        if (scenario != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Suggested: ${scenario.name}',
+            style: const TextStyle(
+              color: forestGreen,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () {
+              setState(() {
+                _selectedIndex = 2;
+              });
+            },
+            child: Text(
+              scenario == null ? 'Create a scenario' : 'Review scenarios',
+              style: const TextStyle(
+                color: forestGreen,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+        const Text(
+          'This is a suggestion only. Nothing is saved or activated automatically.',
+          style: TextStyle(color: charcoal, fontSize: 10, height: 1.4),
+        ),
+      ],
+    );
+  }
+
+  Widget _recommendationMessage(String message, {Widget? action}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          message,
+          style: const TextStyle(color: charcoal, fontSize: 12, height: 1.4),
+        ),
+        if (action != null) action,
+      ],
+    );
+  }
+
+  // WEATHER ICONS
+
+  IconData _weatherIconForCode(int code) {
+    if (code == 0) return Icons.wb_sunny_outlined;
+
+    if ([1, 2].contains(code)) {
+      return Icons.cloud_queue_outlined;
+    }
+
+    if ([3, 45, 48].contains(code)) {
+      return Icons.cloud_outlined;
+    }
+
+    if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].contains(code)) {
+      return Icons.water_drop_outlined;
+    }
+
+    if ([71, 73, 75, 77, 85, 86].contains(code)) {
+      return Icons.ac_unit_outlined;
+    }
+
+    if ([95, 96, 99].contains(code)) {
+      return Icons.thunderstorm_outlined;
+    }
+
+    return Icons.cloud_outlined;
+  }
+
+  Color _weatherColorForCode(int code) {
+    if (code == 0) return gold;
+
+    if ([95, 96, 99].contains(code)) {
+      return charcoal;
+    }
+
+    if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].contains(code)) {
+      return const Color(0xFF6C91A5);
+    }
+
+    return forestGreen;
   }
 
   // LIVE ENERGY OVERVIEW
@@ -821,8 +1257,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   // ENERGY DISTRIBUTION
-  // This section remains illustrative until historical
-  // source-energy measurements are implemented.
 
   Widget _buildDistribution() {
     return Column(
@@ -1148,7 +1582,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
                 width: 40,
@@ -1211,7 +1644,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // SECTION HEADING
+  // SHARED WIDGETS
+
+  Widget _loadingPanel(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: _sectionDecoration(),
+      child: Column(
+        children: [
+          const CircularProgressIndicator(color: forestGreen, strokeWidth: 2),
+          const SizedBox(height: 10),
+          Text(message, style: const TextStyle(color: charcoal, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyPanel(String message, {VoidCallback? onRetry}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: _sectionDecoration(),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: charcoal,
+                fontSize: 11,
+                height: 1.4,
+              ),
+            ),
+          ),
+          if (onRetry != null)
+            TextButton(
+              onPressed: onRetry,
+              child: const Text(
+                'Retry',
+                style: TextStyle(
+                  color: forestGreen,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _sectionHeading(String title) {
     return Text(
@@ -1224,8 +1705,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
-
-  // COMMON SECTION DECORATION
 
   BoxDecoration _sectionDecoration() {
     return BoxDecoration(

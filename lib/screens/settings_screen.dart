@@ -39,14 +39,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ];
 
   String? batteryType;
+
   final TextEditingController batteryCapacityController =
       TextEditingController();
+
   final TextEditingController batteryRatedVoltageController =
       TextEditingController();
+
   final TextEditingController batteryMinVoltageController =
       TextEditingController();
+
   final TextEditingController batteryMaxVoltageController =
       TextEditingController();
+
+  // Grid configuration
+  final TextEditingController gridCapacityController = TextEditingController(
+    text: '2200',
+  );
 
   bool lowBatteryNotifications = true;
   bool energyNotifications = true;
@@ -67,6 +76,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     batteryRatedVoltageController.dispose();
     batteryMinVoltageController.dispose();
     batteryMaxVoltageController.dispose();
+    gridCapacityController.dispose();
     super.dispose();
   }
 
@@ -88,20 +98,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           .maybeSingle();
 
       if (data == null) {
-        await supabase.from('user_settings').insert({'user_id': user.id});
+        await supabase.from('user_settings').insert({
+          'user_id': user.id,
+          'max_grid_capacity_w': 2200,
+        });
       } else {
         if (!mounted) return;
 
         setState(() {
           batteryWarning = (data['battery_warning'] as num?)?.toDouble() ?? 30;
+
           batteryReserve = (data['battery_reserve'] as num?)?.toDouble() ?? 20;
 
           lowBatteryNotifications =
               data['low_battery_notifications'] as bool? ?? true;
+
           energyNotifications = data['energy_notifications'] as bool? ?? true;
+
           deviceNotifications = data['device_notifications'] as bool? ?? true;
 
           final savedBatteryType = data['battery_type'] as String?;
+
           batteryType = _batteryTypes.contains(savedBatteryType)
               ? savedBatteryType
               : null;
@@ -109,21 +126,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
           batteryCapacityController.text = _numberToText(
             data['battery_capacity_ah'],
           );
+
           batteryRatedVoltageController.text = _numberToText(
             data['battery_rated_voltage'],
           );
+
           batteryMinVoltageController.text = _numberToText(
             data['battery_min_voltage'],
           );
+
           batteryMaxVoltageController.text = _numberToText(
             data['battery_max_voltage'],
+          );
+
+          gridCapacityController.text = _numberToText(
+            data['max_grid_capacity_w'] ?? 2200,
           );
         });
       }
 
-      // Keep EnergyManagementService's existing reserve setting
-      // synchronized with the value stored in Supabase.
+      // Synchronize the saved battery reserve.
       final preferences = await SharedPreferences.getInstance();
+
       await preferences.setDouble(_batteryReserveKey, batteryReserve);
     } catch (error) {
       debugPrint('Could not load settings: $error');
@@ -158,8 +182,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'user_id');
 
-      // Synchronize the reserve used by EnergyManagementService.
       final preferences = await SharedPreferences.getInstance();
+
       await preferences.setDouble(_batteryReserveKey, batteryReserve);
     } catch (error) {
       debugPrint('Could not save settings: $error');
@@ -176,20 +200,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   String _numberToText(dynamic value) {
     if (value == null) return '';
+
     if (value is num) {
       return value.toString();
     }
+
     return '';
   }
 
   double? _readNumber(TextEditingController controller) {
     final value = controller.text.trim();
+
     if (value.isEmpty) return null;
+
     return double.tryParse(value);
   }
 
+  // SAVE BATTERY CONFIGURATION
+
   Future<void> _saveBatteryConfiguration() async {
     final user = supabase.auth.currentUser;
+
     if (user == null) return;
 
     final capacity = _readNumber(batteryCapacityController);
@@ -235,8 +266,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } catch (error) {
       debugPrint('Could not save battery configuration: $error');
+
       if (mounted) {
         _showMessage('Could not save battery configuration. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  // SAVE GRID CONFIGURATION
+
+  Future<void> _saveGridConfiguration() async {
+    final user = supabase.auth.currentUser;
+
+    if (user == null) return;
+
+    final capacity = _readNumber(gridCapacityController);
+
+    if (capacity == null || capacity <= 0) {
+      _showMessage('Enter a valid maximum grid capacity.');
+      return;
+    }
+
+    try {
+      setState(() => isSaving = true);
+
+      await supabase.from('user_settings').upsert({
+        'user_id': user.id,
+        'max_grid_capacity_w': capacity,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'user_id');
+
+      if (mounted) {
+        _showMessage('Grid configuration saved successfully.');
+      }
+    } catch (error) {
+      debugPrint('Could not save grid configuration: $error');
+
+      if (mounted) {
+        _showMessage('Could not save grid configuration. Please try again.');
       }
     } finally {
       if (mounted) setState(() => isSaving = false);
@@ -291,6 +360,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Icons.battery_std_rounded,
                   ),
                   const SizedBox(height: 12),
+
                   _settingsCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -304,22 +374,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
+
                         _batteryTypeDropdown(),
+
                         const SizedBox(height: 14),
+
                         _batteryInput(
                           controller: batteryCapacityController,
                           label: 'Battery Capacity',
                           suffix: 'Ah',
                           hint: 'e.g. 100',
                         ),
+
                         const SizedBox(height: 14),
+
                         _batteryInput(
                           controller: batteryRatedVoltageController,
                           label: 'Rated Battery Voltage',
                           suffix: 'V',
                           hint: 'e.g. 12, 24 or 48',
                         ),
+
                         const SizedBox(height: 14),
+
                         Row(
                           children: [
                             Expanded(
@@ -341,7 +418,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ],
                         ),
+
                         const SizedBox(height: 12),
+
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -370,7 +449,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ],
                           ),
                         ),
+
                         const SizedBox(height: 16),
+
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
@@ -379,6 +460,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 : _saveBatteryConfiguration,
                             icon: const Icon(Icons.save_outlined),
                             label: const Text('Save Battery Configuration'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: forestGreen,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 28),
+
+                  // GRID CONFIGURATION
+                  _sectionTitle(
+                    'Grid Configuration',
+                    Icons.electrical_services_rounded,
+                  ),
+                  const SizedBox(height: 12),
+
+                  _settingsCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Configure the maximum available public grid capacity.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: charcoal,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        _batteryInput(
+                          controller: gridCapacityController,
+                          label: 'Maximum Grid Capacity',
+                          suffix: 'W',
+                          hint: 'e.g. 2200',
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: softGold,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline,
+                                color: mutedGold,
+                                size: 20,
+                              ),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'The initial 2200 W value is provisional, based on the prototype 10 A RCBO and an assumed 220 V supply. Verify the ratings of the relay, plug, wiring and other components before operation.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: charcoal,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
+
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: isSaving ? null : _saveGridConfiguration,
+                            icon: const Icon(Icons.save_outlined),
+                            label: const Text('Save Grid Configuration'),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: forestGreen,
                               foregroundColor: Colors.white,
@@ -601,7 +765,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ],
                         ),
+
                         const SizedBox(height: 16),
+
                         const Text(
                           'Device configuration will be available after ESP32 integration.',
                           style: TextStyle(
@@ -682,7 +848,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: const Icon(Icons.logout_rounded),
                             label: const Text('Log Out'),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.red.shade700,
+                              foregroundColor: Colors.red,
                               side: BorderSide(color: Colors.red.shade200),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
@@ -725,6 +891,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  // BATTERY TYPE DROPDOWN
+
   Widget _batteryTypeDropdown() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -738,8 +906,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 7),
+
         DropdownButtonFormField<String>(
-          value: batteryType,
+          initialValue: batteryType,
           isExpanded: true,
           decoration: InputDecoration(
             hintText: 'Select battery type',
@@ -768,11 +937,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     DropdownMenuItem<String>(value: type, child: Text(type)),
               )
               .toList(),
-          onChanged: (value) => setState(() => batteryType = value),
+          onChanged: (value) {
+            setState(() => batteryType = value);
+          },
         ),
       ],
     );
   }
+
+  // NUMERIC INPUT FIELD
 
   Widget _batteryInput({
     required TextEditingController controller,
@@ -792,6 +965,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 7),
+
         TextField(
           controller: controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -825,6 +999,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  // SECTION TITLE
+
   Widget _sectionTitle(String title, IconData icon) {
     return Row(
       children: [
@@ -842,6 +1018,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  // SETTINGS CARD
+
   Widget _settingsCard({required Widget child}) {
     return Container(
       padding: const EdgeInsets.all(17),
@@ -853,6 +1031,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: child,
     );
   }
+
+  // SLIDER SETTING
 
   Widget _sliderSetting({
     required String title,
@@ -891,11 +1071,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+
         const SizedBox(height: 6),
+
         Text(
           description,
           style: const TextStyle(fontSize: 12, color: charcoal, height: 1.4),
         ),
+
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
             activeTrackColor: forestGreen,
@@ -916,6 +1099,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ],
     );
   }
+
+  // SWITCH SETTING
 
   Widget _switchSetting({
     required String title,
@@ -949,7 +1134,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+
         const SizedBox(width: 8),
+
         Switch(
           value: value,
           activeThumbColor: forestGreen,
@@ -962,6 +1149,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  // ACCOUNT INFORMATION
+
   Widget _accountInfo({
     required IconData icon,
     required String label,
@@ -973,6 +1162,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(width: 2),
         Icon(icon, color: mutedGold, size: 21),
         const SizedBox(width: 12),
+
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
