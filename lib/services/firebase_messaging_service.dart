@@ -5,6 +5,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../firebase_options.dart';
+import 'web_notification_helper.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -26,7 +27,6 @@ class FirebaseMessagingService {
   final SupabaseClient _supabase = Supabase.instance.client;
 
   bool _initialized = false;
-
   String? _pendingWebToken;
 
   static const String _webVapidKey =
@@ -44,15 +44,13 @@ class FirebaseMessagingService {
 
     if (kIsWeb) {
       await _initializeWeb();
-      return;
+    } else {
+      await _initializeMobile();
     }
-
-    await _initializeMobile();
   }
 
   // WEB NOTIFICATIONS
   Future<void> _initializeWeb() async {
-    // Listen for login events so the Web token can be saved after login.
     _supabase.auth.onAuthStateChange.listen((authState) {
       if (authState.session != null && _pendingWebToken != null) {
         _saveToken(_pendingWebToken!, platform: 'web');
@@ -87,11 +85,14 @@ class FirebaseMessagingService {
       debugPrint('Web notification permission was not granted.');
     }
 
+    // Display notifications while the web app is open.
     FirebaseMessaging.onMessage.listen((message) {
-      debugPrint(
-        'Web foreground notification: '
-        '${message.notification?.title}',
-      );
+      final title = message.notification?.title ?? 'HySEM';
+      final body = message.notification?.body ?? 'You have a new energy alert.';
+
+      showWebNotification(title, body).catchError((error) {
+        debugPrint('Could not display web notification: $error');
+      });
     });
 
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
@@ -176,7 +177,6 @@ class FirebaseMessagingService {
       } else {
         debugPrint('Cannot save FCM token: user is not logged in.');
       }
-
       return;
     }
 
