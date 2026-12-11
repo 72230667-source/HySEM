@@ -40,7 +40,7 @@ class _SplashScreenState extends State<SplashScreen> {
     return Scaffold(
       body: SizedBox.expand(
         child: Image.asset(
-          'assets/images/hysem_splash.png',
+          'assets/images/hysem_splash.webp',
           fit: BoxFit.cover,
           alignment: Alignment.center,
         ),

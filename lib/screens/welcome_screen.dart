@@ -75,7 +75,7 @@ class WelcomeScreen extends StatelessWidget {
                   bottom: cardHeight + 20,
                   child: Center(
                     child: Image.asset(
-                      'assets/images/welcome_energy_flow.png',
+                      'assets/images/welcome_energy_flow.webp',
                       fit: BoxFit.contain,
                       width: double.infinity,
                     ),

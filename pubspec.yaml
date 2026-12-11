@@ -64,9 +64,9 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
-    - assets/images/hysem_splash.png
+    - assets/images/hysem_splash.webp
     - assets/images/dashboard_background.webp
-    - assets/images/welcome_energy_flow.png
+    - assets/images/welcome_energy_flow.webp
 
   #   - images/a_dot_ham.jpeg
 
