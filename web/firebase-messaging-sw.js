@@ -18,15 +18,16 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
-messaging.onBackgroundMessage((payload) => {
-  console.log("[HySEM] Background message received:", payload);
+// Display notifications requested by the open HySEM page.
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SHOW_NOTIFICATION") {
+    const { title, body } = event.data;
 
-  const title = payload.notification?.title || "HySEM";
-  const options = {
-    body: payload.notification?.body || "You have a new energy alert.",
-    icon: "/icons/Icon-192.png",
-    data: payload.data || {},
-  };
-
-  return self.registration.showNotification(title, options);
+    event.waitUntil(
+      self.registration.showNotification(title || "HySEM", {
+        body: body || "You have a new energy alert.",
+        icon: "/icons/Icon-192.png",
+      }),
+    );
+  }
 });

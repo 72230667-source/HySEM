@@ -58,22 +58,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   bool _isListeningToReadings = false;
   bool _isLoadingEnergyPlan = false;
+  bool _planningDataReady = false;
+
+  // Prevents an older calculation from replacing a newer result.
+  int _planRequestId = 0;
 
   @override
   void initState() {
     super.initState();
 
-    _store.addListener(_onStoreChanged);
-    _scenarioStore.addListener(_onStoreChanged);
+    _store.addListener(_onPlanningDataChanged);
+    _scenarioStore.addListener(_onPlanningDataChanged);
     _notificationStore.addListener(_onStoreChanged);
 
     _loadWeather();
     _loadAppliances();
   }
 
+  // STORE LISTENERS
+
   void _onStoreChanged() {
     if (!mounted) return;
+
     setState(() {});
+  }
+
+  void _onPlanningDataChanged() {
+    if (!mounted) return;
+
+    setState(() {});
+
+    if (_planningDataReady && _latestReadings != null) {
+      unawaited(_refreshEnergyPlan());
+    }
   }
 
   // WEATHER
@@ -105,25 +122,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _weatherError = error.toString().replaceFirst('Exception: ', '');
         _isLoadingWeather = false;
       });
+
+      // A recommendation can still be calculated without weather data.
+      await _refreshEnergyPlan();
     }
   }
 
-  // APPLIANCES AND REALTIME
+  // APPLIANCES, SCENARIOS AND INITIAL DATA
 
   Future<void> _loadAppliances() async {
     try {
       await _notificationStore.initialize();
       await _store.initialize();
+      await _scenarioStore.initialize();
 
       if (!mounted) return;
 
+      _planningDataReady = true;
+
       await _startRealtimeListening();
+
+      if (_latestReadings != null) {
+        await _refreshEnergyPlan();
+      }
     } catch (error) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not load appliances: $error'),
+          content: Text('Could not load dashboard data: $error'),
           duration: const Duration(seconds: 5),
         ),
       );
@@ -164,6 +191,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  // ENERGY READING EVALUATION
+
   Future<void> _evaluateEnergyReading(EnergyReadings readings) async {
     try {
       final config = await _loadEnergySystemConfig();
@@ -180,26 +209,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // DAILY ENERGY PLAN
 
-  bool get _hasFreshReadings {
-    final readings = _latestReadings;
-
-    if (readings == null) return false;
-
-    final age = DateTime.now().difference(readings.recordedAt);
-
-    return !age.isNegative && age <= const Duration(minutes: 2);
-  }
-
   Future<void> _refreshEnergyPlan() async {
-    if (!mounted ||
-        _weatherOverview == null ||
-        !_hasFreshReadings ||
-        _isLoadingEnergyPlan) {
-      return;
-    }
+    if (!mounted || !_planningDataReady) return;
 
     final readings = _latestReadings;
+
     if (readings == null) return;
+
+    // Give every calculation a unique ID.
+    // Only the newest calculation is allowed to update the screen.
+    final requestId = ++_planRequestId;
 
     setState(() {
       _isLoadingEnergyPlan = true;
@@ -208,13 +227,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       final config = await _loadEnergySystemConfig();
 
-      final goodSolar = EnergyPlanningService.hasGoodSolarForecast(
-        _weatherOverview!.hourly,
-      );
+      final hourly = _weatherOverview?.hourly ?? [];
 
-      final poorSolar = EnergyPlanningService.hasPoorSolarForecast(
-        _weatherOverview!.hourly,
-      );
+      final goodSolar = EnergyPlanningService.hasGoodSolarForecast(hourly);
+
+      final poorSolar = EnergyPlanningService.hasPoorSolarForecast(hourly);
 
       final recommendation = EnergyPlanningService.recommendScenario(
         hasGoodSolarForecast: goodSolar,
@@ -224,7 +241,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         config: config,
       );
 
-      if (!mounted) return;
+      if (!mounted || requestId != _planRequestId) return;
 
       setState(() {
         _energyPlanRecommendation = recommendation;
@@ -234,10 +251,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       debugPrint('Energy planning failed: $error');
       debugPrintStack(stackTrace: stackTrace);
 
-      if (!mounted) return;
+      if (!mounted || requestId != _planRequestId) return;
 
       setState(() {
-        _energyPlanRecommendation = null;
+        // Keep the previous recommendation if recalculation fails.
         _isLoadingEnergyPlan = false;
       });
     }
@@ -259,20 +276,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
             'Grid: ${readings.gridAvailable}',
           );
 
-          if (mounted) {
+          if (!mounted) return;
+
+          final isNewer =
+              _latestReadings == null ||
+              readings.recordedAt.isAfter(_latestReadings!.recordedAt);
+
+          if (isNewer) {
             setState(() {
               _latestReadings = readings;
-              _energyPlanRecommendation = null;
             });
-          }
 
-          unawaited(_evaluateEnergyReading(readings));
-          unawaited(_refreshEnergyPlan());
+            unawaited(_evaluateEnergyReading(readings));
+            unawaited(_refreshEnergyPlan());
+          }
         },
       );
 
       _isListeningToReadings = true;
 
+      // Retrieve the latest saved reading when the Dashboard opens.
+      // The reading is not rejected because of its age.
       final latest = await _readingsService.getLatestReadings();
 
       if (!mounted) return;
@@ -284,6 +308,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _latestReadings = latest;
         });
 
+        unawaited(_evaluateEnergyReading(latest));
+      }
+
+      if (_latestReadings != null) {
         await _refreshEnergyPlan();
       }
     } catch (error) {
@@ -293,8 +321,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   void dispose() {
-    _store.removeListener(_onStoreChanged);
-    _scenarioStore.removeListener(_onStoreChanged);
+    _store.removeListener(_onPlanningDataChanged);
+    _scenarioStore.removeListener(_onPlanningDataChanged);
     _notificationStore.removeListener(_onStoreChanged);
 
     unawaited(_realtimeService.stopListening());
@@ -310,6 +338,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _isListeningToReadings = false;
 
       _notificationStore.clearForLogout();
+
       await Supabase.instance.client.auth.signOut();
 
       if (!mounted) return;
@@ -425,16 +454,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 25),
           _buildConnectionAndWeather(),
           const SizedBox(height: 24),
-
-          // Simplified planning sections
           _buildHourlySolarForecast(),
           const SizedBox(height: 16),
           _buildDailyEnergyOutlook(),
           const SizedBox(height: 16),
           _buildScenarioRecommendation(),
           const SizedBox(height: 28),
-
-          // Existing Dashboard sections
           _buildEnergyOverview(),
           const SizedBox(height: 28),
           _buildDistribution(),
@@ -835,13 +860,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               fontWeight: FontWeight.w600,
             ),
           ),
-
           Icon(
             _weatherIconForCode(hour.weatherCode),
             color: iconColor,
             size: 27,
           ),
-
           Text(
             '${hour.temperature.round()}°',
             style: const TextStyle(
@@ -850,7 +873,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               fontWeight: FontWeight.w800,
             ),
           ),
-
           Text(
             radiation == null ? '-- W/m²' : '${radiation.round()} W/m²',
             style: const TextStyle(
@@ -859,7 +881,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               fontWeight: FontWeight.w700,
             ),
           ),
-
           Text(
             outlook,
             style: const TextStyle(color: Color(0xFFE0E8DF), fontSize: 10),
@@ -961,11 +982,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: _sectionDecoration(),
-          child: !_hasFreshReadings
+          child: _latestReadings == null
               ? _recommendationMessage(
-                  'Waiting for fresh energy readings to recommend a scenario.',
+                  'Waiting for energy readings from Supabase.',
                 )
-              : _isLoadingEnergyPlan
+              : recommendation == null && _isLoadingEnergyPlan
               ? const Center(
                   child: Padding(
                     padding: EdgeInsets.all(8),
@@ -979,18 +1000,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ? _recommendationMessage(
                   'A scenario recommendation is currently unavailable.',
                   action: TextButton(
-                    onPressed: _refreshEnergyPlan,
+                    onPressed: () => _refreshEnergyPlan(),
                     child: const Text('Try again'),
                   ),
                 )
-              : _buildRecommendationContent(recommendation),
+              : _buildRecommendationContent(
+                  recommendation,
+                  isUpdating: _isLoadingEnergyPlan,
+                ),
         ),
       ],
     );
   }
 
-  Widget _buildRecommendationContent(EnergyPlanRecommendation recommendation) {
+  Widget _buildRecommendationContent(
+    EnergyPlanRecommendation recommendation, {
+    bool isUpdating = false,
+  }) {
     final scenario = recommendation.recommendedScenario;
+
+    final actionLabel = scenario != null
+        ? 'Review scenarios'
+        : recommendation.suggestNewScenario
+        ? 'Create a scenario'
+        : 'Add appliances';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1008,6 +1041,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
           recommendation.reason,
           style: const TextStyle(color: charcoal, fontSize: 12, height: 1.4),
         ),
+        if (!_scenarioStore.hasActiveScenario) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'No scenario is currently active.',
+            style: TextStyle(
+              color: charcoal,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
         if (scenario != null) ...[
           const SizedBox(height: 8),
           Text(
@@ -1017,6 +1061,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
+          ),
+        ],
+        if (isUpdating) ...[
+          const SizedBox(height: 8),
+          const Row(
+            children: [
+              SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.5,
+                  color: forestGreen,
+                ),
+              ),
+              SizedBox(width: 7),
+              Text(
+                'Updating recommendation...',
+                style: TextStyle(color: charcoal, fontSize: 10),
+              ),
+            ],
           ),
         ],
         const SizedBox(height: 8),
@@ -1029,7 +1093,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               });
             },
             child: Text(
-              scenario == null ? 'Create a scenario' : 'Review scenarios',
+              actionLabel,
               style: const TextStyle(
                 color: forestGreen,
                 fontWeight: FontWeight.w700,

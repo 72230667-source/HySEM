@@ -81,11 +81,13 @@ class EnergyManagementService {
       readings: readings,
       config: config,
       batteryReservePercentage: reserve,
+      readingId: readings.id,
     );
 
     // Generate appliance recommendations.
     await NotificationStore.instance.evaluateApplianceRecommendations(
       recommendations,
+      readingId: readings.id,
     );
 
     return energyResult;

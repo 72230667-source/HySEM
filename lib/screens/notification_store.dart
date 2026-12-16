@@ -187,6 +187,8 @@ class NotificationStore extends ChangeNotifier {
   Future<void> _addNotification(
     NotificationItem notification, {
     bool sendPush = false,
+    String? readingId,
+    String? notificationKey,
   }) async {
     final user = _supabase.auth.currentUser;
 
@@ -209,10 +211,18 @@ class NotificationStore extends ChangeNotifier {
       notifyListeners();
 
       if (sendPush) {
-        await _sendPushNotification(
-          title: notification.title,
-          message: notification.message,
-        );
+        if (readingId == null || notificationKey == null) {
+          debugPrint(
+            'Push skipped: reading ID or notification key is missing.',
+          );
+        } else {
+          await _sendPushNotification(
+            title: notification.title,
+            message: notification.message,
+            readingId: readingId,
+            notificationKey: notificationKey,
+          );
+        }
       }
     } catch (error) {
       debugPrint('Could not save notification: $error');
@@ -224,11 +234,18 @@ class NotificationStore extends ChangeNotifier {
   Future<void> _sendPushNotification({
     required String title,
     required String message,
+    required String readingId,
+    required String notificationKey,
   }) async {
     try {
       final response = await _supabase.functions.invoke(
         'send-push-notification',
-        body: {'title': title, 'body': message},
+        body: {
+          'title': title,
+          'body': message,
+          'reading_id': readingId,
+          'notification_key': notificationKey,
+        },
       );
 
       debugPrint('Push notification response: ${response.data}');
@@ -244,6 +261,7 @@ class NotificationStore extends ChangeNotifier {
     required ApplianceControlDecision applianceDecision,
     required EnergyReadings readings,
     required EnergySystemConfig config,
+    required String readingId,
     double? batteryReservePercentage,
   }) async {
     await initialize();
@@ -302,6 +320,8 @@ class NotificationStore extends ChangeNotifier {
               color: Colors.orange,
             ),
             sendPush: true,
+            readingId: readingId,
+            notificationKey: 'grid_unavailable',
           );
         }
       } else if (!gridUnavailable && _gridAlertActive) {
@@ -320,6 +340,8 @@ class NotificationStore extends ChangeNotifier {
               color: Colors.blue,
             ),
             sendPush: true,
+            readingId: readingId,
+            notificationKey: 'grid_restored',
           );
         }
       }
@@ -362,6 +384,8 @@ class NotificationStore extends ChangeNotifier {
               color: Colors.orange,
             ),
             sendPush: true,
+            readingId: readingId,
+            notificationKey: 'low_battery_warning',
           );
         }
       } else if (!batteryWarningReached && _batteryWarningActive) {
@@ -402,6 +426,8 @@ class NotificationStore extends ChangeNotifier {
               color: Colors.orange,
             ),
             sendPush: true,
+            readingId: readingId,
+            notificationKey: 'battery_reserve_reached',
           );
         }
       } else if (!batteryReserveReached && _batteryAlertActive) {
@@ -421,6 +447,8 @@ class NotificationStore extends ChangeNotifier {
               color: Colors.blue,
             ),
             sendPush: true,
+            readingId: readingId,
+            notificationKey: 'battery_recovered',
           );
         }
       }
@@ -432,8 +460,9 @@ class NotificationStore extends ChangeNotifier {
   // GENERATE APPLIANCE RECOMMENDATIONS
 
   Future<void> evaluateApplianceRecommendations(
-    List<ApplianceRecommendation> recommendations,
-  ) async {
+    List<ApplianceRecommendation> recommendations, {
+    required String readingId,
+  }) async {
     await initialize();
 
     final user = _supabase.auth.currentUser;
@@ -500,6 +529,8 @@ class NotificationStore extends ChangeNotifier {
             color: const Color(0xFF0D9488),
           ),
           sendPush: true,
+          readingId: readingId,
+          notificationKey: 'appliance_${recommendation.applianceId}',
         );
 
         await preferences.setString(key, signature);

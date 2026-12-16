@@ -50,6 +50,7 @@ class EnergyReadingsService {
 
   EnergyReadings _mapReading(Map<String, dynamic> data) {
     return EnergyReadings(
+      id: data['id'].toString(),
       batteryVoltage: (data['battery_voltage'] as num).toDouble(),
       solarPower: (data['solar_power'] as num).toDouble(),
       householdConsumption: (data['household_consumption'] as num).toDouble(),

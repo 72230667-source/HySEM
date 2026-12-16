@@ -14,6 +14,14 @@ const Color _borderColor = Color(0xFFE5DDCA);
 const Color _softGreen = Color(0xFFE7EEE7);
 const Color _softGold = Color(0xFFF2EBD9);
 
+// Temporary limit until the ESP32 sampling interval is finalized.
+const Duration _maxReadingGap = Duration(minutes: 15);
+
+// Provisional plausibility range for the 12 V prototype.
+// Adjust this range when the actual battery specifications are known.
+const double _minValidBatteryVoltage = 8.0;
+const double _maxValidBatteryVoltage = 16.0;
+
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
 
@@ -38,13 +46,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _loadHistory() async {
-    setState(() {
-      isLoading = true;
-      errorMessage = null;
-    });
+    if (mounted) {
+      setState(() {
+        isLoading = true;
+        errorMessage = null;
+      });
+    }
 
     try {
       final now = DateTime.now();
+
+      // Load the last 12 months of readings.
       final start = DateTime(now.year, now.month - 11, 1);
       final end = DateTime(now.year, now.month + 1, 1);
 
@@ -87,12 +99,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     if (period == 'Hourly') {
       final currentHour = DateTime(now.year, now.month, now.day, now.hour);
+
       rangeStart = currentHour.subtract(const Duration(hours: 23));
       rangeEnd = rangeStart.add(const Duration(hours: 24));
       bucketCount = 24;
       bucketDuration = const Duration(hours: 1);
     } else if (period == 'Daily') {
       final today = DateTime(now.year, now.month, now.day);
+
       rangeStart = today.subtract(const Duration(days: 6));
       rangeEnd = today.add(const Duration(days: 1));
       bucketCount = 7;
@@ -105,6 +119,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
 
     final labels = <String>[];
+
     final solar = List<double>.filled(bucketCount, 0);
     final consumption = List<double>.filled(bucketCount, 0);
     final grid = List<double>.filled(bucketCount, 0);
@@ -115,11 +130,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final sortedReadings = [...readings]
       ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
 
+    // Create chart labels.
     for (int i = 0; i < bucketCount; i++) {
       late DateTime bucketStart;
 
       if (period == 'Monthly') {
         bucketStart = DateTime(rangeStart.year, rangeStart.month + i, 1);
+
         labels.add(_monthLabel(bucketStart.month));
       } else {
         bucketStart = rangeStart.add(
@@ -134,11 +151,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
       }
     }
 
-    // Calculate average recorded battery voltage in each bucket.
+    // Calculate average battery voltage in each bucket.
+    // Suspicious voltage readings are excluded.
     for (final reading in sortedReadings) {
       final timestamp = reading.recordedAt.toLocal();
 
       if (timestamp.isBefore(rangeStart) || !timestamp.isBefore(rangeEnd)) {
+        continue;
+      }
+
+      if (!_isValidBatteryVoltage(reading.batteryVoltage)) {
         continue;
       }
 
@@ -152,7 +174,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       batteryCounts[index]++;
     }
 
-    // Estimate energy using consecutive power readings.
+    // Estimate energy only when consecutive readings are close enough.
     for (int i = 0; i < sortedReadings.length - 1; i++) {
       final first = sortedReadings[i];
       final second = sortedReadings[i + 1];
@@ -161,6 +183,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       final secondTime = second.recordedAt.toLocal();
 
       if (!secondTime.isAfter(firstTime)) continue;
+
+      // Do not estimate energy across long gaps.
+      if (secondTime.difference(firstTime) > _maxReadingGap) {
+        continue;
+      }
 
       _integrateReadingInterval(
         start: firstTime,
@@ -176,8 +203,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
     }
 
+    // Average battery voltage for each bucket.
     final battery = List<double>.generate(bucketCount, (index) {
       if (batteryCounts[index] == 0) return 0;
+
       return batteryTotals[index] / batteryCounts[index];
     });
 
@@ -188,6 +217,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       battery: battery,
       grid: grid,
     );
+  }
+
+  bool _isValidBatteryVoltage(double voltage) {
+    return voltage >= _minValidBatteryVoltage &&
+        voltage <= _maxValidBatteryVoltage;
   }
 
   void _integrateReadingInterval({
@@ -202,11 +236,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
     required List<double> consumption,
     required List<double> grid,
   }) {
+    // Safety check: reject intervals exceeding the configured gap.
+    if (end.difference(start) > _maxReadingGap) return;
+
     var intervalStart = start.isBefore(rangeStart) ? rangeStart : start;
+
     final intervalEnd = end.isAfter(rangeEnd) ? rangeEnd : end;
 
     if (!intervalEnd.isAfter(intervalStart)) return;
 
+    // Estimate average power between the two readings.
     final averageSolar =
         (firstReading.solarPower + secondReading.solarPower) / 2;
 
@@ -220,7 +259,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     while (intervalStart.isBefore(intervalEnd)) {
       final index = _getBucketIndex(intervalStart, period, rangeStart);
 
-      if (index == null || index < 0 || index >= solar.length) break;
+      if (index == null || index < 0 || index >= solar.length) {
+        break;
+      }
 
       final bucketEnd = _getBucketEnd(intervalStart, period);
 
@@ -233,8 +274,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
       if (hours <= 0) break;
 
+      // Watts × hours ÷ 1000 = kWh.
       solar[index] += averageSolar * hours / 1000;
+
       consumption[index] += averageConsumption * hours / 1000;
+
       grid[index] += averageGrid * hours / 1000;
 
       intervalStart = segmentEnd;
@@ -271,11 +315,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (hour == 0) return '12a';
     if (hour == 12) return '12p';
     if (hour < 12) return '${hour}a';
+
     return '${hour - 12}p';
   }
 
   String _weekdayLabel(int weekday) {
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
     return days[weekday - 1];
   }
 
@@ -294,6 +340,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       'Nov',
       'Dec',
     ];
+
     return months[month - 1];
   }
 
@@ -305,28 +352,26 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return '${_total(values).toStringAsFixed(2)} kWh';
   }
 
-  String _latestBatteryVoltage() {
-    if (readings.isEmpty) return '--';
-
-    final latest = readings.reduce(
-      (a, b) => a.recordedAt.isAfter(b.recordedAt) ? a : b,
-    );
-
-    return '${latest.batteryVoltage.toStringAsFixed(2)} V';
-  }
-
   double _batteryMin(List<double> values) {
-    final valid = values.where((value) => value > 0).toList();
+    final valid = values.where(_isValidBatteryVoltage).toList();
+
     if (valid.isEmpty) return 0;
 
     return math.max(0, valid.reduce(math.min) - 1).toDouble();
   }
 
   double _batteryMax(List<double> values) {
-    final valid = values.where((value) => value > 0).toList();
+    final valid = values.where(_isValidBatteryVoltage).toList();
+
     if (valid.isEmpty) return 15;
 
     return (valid.reduce(math.max) + 1).toDouble();
+  }
+
+  int _invalidBatteryReadingCount() {
+    return readings
+        .where((reading) => !_isValidBatteryVoltage(reading.batteryVoltage))
+        .length;
   }
 
   @override
@@ -376,7 +421,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   const SizedBox(height: 16),
                   _buildLineChart(
                     title: 'Battery History',
-                    subtitle: 'Recorded battery voltage',
+                    subtitle: 'Average recorded battery voltage',
                     color: const Color(0xFF718B65),
                     values: currentData!.battery,
                     labels: currentData!.labels,
@@ -496,8 +541,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  // Full-width cards, one below another.
   Widget _buildSummaryCards(_HistoryData data) {
+    final batteryValues = data.battery.where(_isValidBatteryVoltage).toList();
+
+    final averageBattery = batteryValues.isEmpty
+        ? '--'
+        : '${(batteryValues.reduce((a, b) => a + b) / batteryValues.length).toStringAsFixed(2)} V';
+
     final cards = [
       _SummaryInfo(
         title: 'Solar Production',
@@ -513,7 +563,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
       _SummaryInfo(
         title: 'Battery Voltage',
-        value: _latestBatteryVoltage(),
+        value: averageBattery,
         color: const Color(0xFF718B65),
         background: const Color(0xFFE9EEE5),
       ),
@@ -621,7 +671,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     required double minValue,
     required double maxValue,
   }) {
-    final hasBatteryData = values.any((value) => value > 0);
+    final hasBatteryData = values.any(_isValidBatteryVoltage);
 
     return _ChartCard(
       title: title,
@@ -665,7 +715,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               padding: EdgeInsets.symmetric(vertical: 35),
               child: Center(
                 child: Text(
-                  'No battery readings available for this period.',
+                  'No valid battery readings available for this period.',
                   style: TextStyle(color: _charcoal, fontSize: 12),
                 ),
               ),
@@ -692,6 +742,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Widget _buildDataNotice() {
+    final invalidCount = _invalidBatteryReadingCount();
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(15),
@@ -700,14 +752,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: _borderColor),
       ),
-      child: const Text(
+      child: Text(
         'About these readings\n\n'
         'Solar production, consumption, and grid usage are estimated '
         'from recorded power readings and the time between samples. '
-        'They are not direct meter measurements.\n\n'
-        'Battery history displays recorded voltage, not estimated '
-        'battery percentage.',
-        style: TextStyle(color: _forestGreen, fontSize: 12, height: 1.6),
+        'Energy estimates are skipped when consecutive readings are '
+        'more than 15 minutes apart. These are estimates, not direct '
+        'meter measurements.\n\n'
+        'Battery history displays average recorded voltage for the '
+        'selected period, not estimated battery percentage.'
+        '${invalidCount > 0 ? '\n\n$invalidCount suspicious battery voltage reading(s) were excluded from the battery chart and average.' : ''}',
+        style: const TextStyle(color: _forestGreen, fontSize: 12, height: 1.6),
       ),
     );
   }
@@ -915,6 +970,7 @@ class _BarChartPainter extends CustomPainter {
 
     for (int i = 0; i < 4; i++) {
       final y = top + (chartHeight / 3) * i;
+
       canvas.drawLine(
         Offset(left, y),
         Offset(size.width - right, y),
@@ -939,7 +995,9 @@ class _BarChartPainter extends CustomPainter {
       if (values[i] <= 0) continue;
 
       final barHeight = (values[i] / maxValue) * chartHeight;
+
       final x = left + (i * slotWidth) + (slotWidth - barWidth) / 2;
+
       final y = top + chartHeight - barHeight;
 
       final rect = RRect.fromRectAndRadius(
@@ -964,6 +1022,7 @@ class _BarChartPainter extends CustomPainter {
       textPainter.layout();
 
       final labelX = x + (barWidth - textPainter.width) / 2;
+
       final labelY = math.max(0.0, y - textPainter.height - 4).toDouble();
 
       textPainter.paint(canvas, Offset(labelX, labelY));
@@ -1016,14 +1075,17 @@ class _LineChartPainter extends CustomPainter {
     }
 
     final range = maxValue - minValue;
+
     if (range <= 0 || values.isEmpty) return;
 
-    // Keep only real battery readings. Empty buckets are not plotted.
     final validPoints = <Offset>[];
     final validValues = <double>[];
 
     for (int i = 0; i < values.length; i++) {
-      if (values[i] <= 0) continue;
+      if (values[i] < _minValidBatteryVoltage ||
+          values[i] > _maxValidBatteryVoltage) {
+        continue;
+      }
 
       final x = values.length == 1
           ? size.width / 2
@@ -1056,7 +1118,6 @@ class _LineChartPainter extends CustomPainter {
       ..color = _cardColor
       ..style = PaintingStyle.fill;
 
-    // Connect all available readings, including across empty buckets.
     if (validPoints.length >= 2) {
       final path = Path()..moveTo(validPoints.first.dx, validPoints.first.dy);
 
@@ -1067,7 +1128,6 @@ class _LineChartPainter extends CustomPainter {
       canvas.drawPath(path, linePaint);
     }
 
-    // Draw a visible point and voltage label for every reading.
     for (int i = 0; i < validPoints.length; i++) {
       final point = validPoints[i];
 

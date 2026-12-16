@@ -38,6 +38,7 @@ void main() {
     return EnergyManagementService.evaluateAndNotify(
       config: config,
       readings: EnergyReadings(
+        id: 'test-reading-3',
         batteryVoltage: batteryVoltage,
         solarPower: solarPower,
         householdConsumption: householdConsumption,

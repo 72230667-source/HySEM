@@ -35,6 +35,7 @@ void main() {
     DateTime? recordedAt,
   }) {
     return EnergyReadings(
+      id: 'test-reading-2',
       batteryVoltage: batteryVoltage,
       solarPower: solar,
       householdConsumption: consumption,

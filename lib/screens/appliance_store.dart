@@ -18,6 +18,7 @@ class ApplianceStore extends ChangeNotifier {
 
   bool _isInitialized = false;
   bool _isLoading = false;
+  String? _initializedUserId;
 
   // Read-only appliance list.
   List<Appliance> get appliances => List.unmodifiable(_appliances);
@@ -66,18 +67,38 @@ class ApplianceStore extends ChangeNotifier {
     };
   }
 
-  // Load the logged-in user's appliances from Supabase.
+  // Load appliances belonging to the currently logged-in user.
   Future<void> initialize() async {
-    if (_isInitialized || _isLoading) return;
+    final userId = _supabase.auth.currentUser?.id;
+
+    if (userId == null) {
+      _appliances.clear();
+      _isInitialized = false;
+      _initializedUserId = null;
+      notifyListeners();
+      return;
+    }
+
+    if (_isLoading) return;
+
+    if (_isInitialized && _initializedUserId == userId) {
+      return;
+    }
 
     _isLoading = true;
+    _isInitialized = false;
+    _appliances.clear();
     notifyListeners();
 
     try {
       final response = await _supabase
           .from('appliances')
           .select()
+          .eq('user_id', userId)
           .order('created_at');
+
+      // Ensure the account has not changed during loading.
+      if (_supabase.auth.currentUser?.id != userId) return;
 
       _appliances
         ..clear()
@@ -87,7 +108,11 @@ class ApplianceStore extends ChangeNotifier {
           ),
         );
 
+      _initializedUserId = userId;
       _isInitialized = true;
+    } catch (e) {
+      debugPrint('Error loading appliances: $e');
+      rethrow;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -104,6 +129,9 @@ class ApplianceStore extends ChangeNotifier {
 
   // Add an appliance.
   Future<bool> addAppliance(Appliance appliance) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return false;
+
     final idIsUuid = RegExp(
       r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
     ).hasMatch(appliance.id);
@@ -125,9 +153,12 @@ class ApplianceStore extends ChangeNotifier {
 
     final response = await _supabase
         .from('appliances')
-        .insert(_toMap(savedAppliance))
+        .insert({..._toMap(savedAppliance), 'user_id': userId})
         .select()
         .single();
+
+    // Do not update the local store if the account changed.
+    if (_supabase.auth.currentUser?.id != userId) return false;
 
     final insertedAppliance = _fromMap(response);
 
@@ -143,14 +174,19 @@ class ApplianceStore extends ChangeNotifier {
 
     if (index == -1) return false;
 
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return false;
+
     final response = await _supabase
         .from('appliances')
         .update(_toMap(updatedAppliance))
         .eq('id', updatedAppliance.id)
+        .eq('user_id', userId)
         .select()
         .maybeSingle();
 
     if (response == null) return false;
+    if (_supabase.auth.currentUser?.id != userId) return false;
 
     _appliances[index] = _fromMap(response);
     notifyListeners();
@@ -164,13 +200,18 @@ class ApplianceStore extends ChangeNotifier {
 
     if (index == -1) return false;
 
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return false;
+
     final deletedRows = await _supabase
         .from('appliances')
         .delete()
         .eq('id', id)
+        .eq('user_id', userId)
         .select('id');
 
     if (deletedRows.isEmpty) return false;
+    if (_supabase.auth.currentUser?.id != userId) return false;
 
     _appliances.removeAt(index);
     notifyListeners();
@@ -184,6 +225,9 @@ class ApplianceStore extends ChangeNotifier {
 
     if (index == -1) return false;
 
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return false;
+
     final appliance = _appliances[index];
 
     final newStatus = appliance.status == ApplianceStatus.on
@@ -194,10 +238,12 @@ class ApplianceStore extends ChangeNotifier {
         .from('appliances')
         .update({'status': newStatus.name})
         .eq('id', id)
+        .eq('user_id', userId)
         .select()
         .maybeSingle();
 
     if (response == null) return false;
+    if (_supabase.auth.currentUser?.id != userId) return false;
 
     _appliances[index] = _fromMap(response);
     notifyListeners();
@@ -205,8 +251,8 @@ class ApplianceStore extends ChangeNotifier {
     return true;
   }
 
-  // Evaluate which running appliances should remain on or be turned off.
-  // This method only returns recommendations. It does not change statuses.
+  // Evaluate running appliances and return recommendations.
+  // This method does not physically control appliances.
   ApplianceControlDecision evaluateAppliances(
     EnergyManagementResult energyResult,
   ) {

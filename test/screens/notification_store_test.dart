@@ -20,6 +20,7 @@ void main() {
     required double batteryVoltage,
   }) {
     return EnergyReadings(
+      id: 'test-reading-1',
       batteryVoltage: batteryVoltage,
       solarPower: 300,
       householdConsumption: 800,

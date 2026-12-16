@@ -34,6 +34,7 @@ class EnergyReadingsRealtimeService {
             final data = payload.newRecord;
 
             final readings = EnergyReadings(
+              id: data['id'].toString(),
               batteryVoltage: (data['battery_voltage'] as num).toDouble(),
               solarPower: (data['solar_power'] as num).toDouble(),
               householdConsumption: (data['household_consumption'] as num)

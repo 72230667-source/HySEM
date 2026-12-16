@@ -18,6 +18,7 @@ void main() {
 
   test('Grid supplies the household when available', () {
     final readings = EnergyReadings(
+      id: 'test-reading-4',
       batteryVoltage: 12,
       solarPower: 1000,
       householdConsumption: 1500,
@@ -39,6 +40,7 @@ void main() {
 
   test('Solar supplies the household when grid is unavailable', () {
     final readings = EnergyReadings(
+      id: 'test-reading-5',
       batteryVoltage: 12,
       solarPower: 1500,
       householdConsumption: 1000,
@@ -60,6 +62,7 @@ void main() {
 
   test('Battery helps when grid is unavailable and solar is insufficient', () {
     final readings = EnergyReadings(
+      id: 'test-reading-6',
       batteryVoltage: 13,
       solarPower: 500,
       householdConsumption: 1000,
@@ -81,6 +84,7 @@ void main() {
 
   test('Critical appliances are prioritized at battery reserve', () {
     final readings = EnergyReadings(
+      id: 'test-reading-7',
       batteryVoltage: 11,
       solarPower: 300,
       householdConsumption: 1000,
